@@ -9,6 +9,7 @@ const CACHE = 'blundercheck.sf19.lines.v1';
 
 export interface Candidate {
   game: string;
+  rating: number;
   opponent: string;
   ply: number; // number of half-moves BEFORE the decision
   position: string;
@@ -46,7 +47,8 @@ export function eligiblePositions(game: Game, white: boolean, evals: (number | n
       const m = board.move(game.moves[i]);
       const played = m.from + m.to + (m.promotion ?? '');
       if (count >= 2) options.push({
-        game: game.id, opponent: (white ? game.black : game.white).name, ply: i,
+        game: game.id, rating: (white ? game.white : game.black).rating,
+        opponent: (white ? game.black : game.white).name, ply: i,
         position: 'position startpos moves ' + history.join(' '), fen: m.before,
         played, san: m.san, count,
       });

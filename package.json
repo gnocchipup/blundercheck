@@ -7,6 +7,8 @@
     "dev": "vite",
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "critical:search": "tsx scripts/search-critical.ts",
+    "critical:fit": "tsx scripts/fit-critical.ts",
     "build": "vite build",
     "preview": "vite preview"
   },

@@ -1,4 +1,6 @@
 import { GAP_POINTS, PER_GAME } from '../lib/critical';
+import { MAX_RATING, MIN_RATING, PEER_NODES } from '../lib/criticalFeatures';
+import { MIN_CRITICAL, MIN_GAMES } from '../lib/criticalPeers';
 import { ExtLink, Sheet } from './ui';
 
 export function MethodView() {
@@ -23,17 +25,21 @@ export function MethodView() {
         <h2 className="font-display text-2xl font-medium">When did one move stand out?</h2>
         <ol className="list-decimal space-y-3 pl-5">
           <li>Start from the player’s undecided positions after move 8, excluding forced moves. Divide these into up to {PER_GAME} equal sections per game and take the middle position of each. Select the full review to include every eligible decision instead. Selection is independent of the quality of the move played.</li>
-          <li>On request, run a separate Stockfish search for up to three choices at the selected node budget. Use the last complete set of lines at a common depth. Compare each move from the side to move’s perspective.</li>
+          <li>Search up to three choices using {PEER_NODES / 1000}k nodes, the same search used for the peer model. Use the last complete set of lines at a common depth. Compare each move from the side to move’s perspective. A deeper review is available separately at higher effort settings.</li>
           <li>If the two leading choices differ by at least {GAP_POINTS} estimated win-probability points, mark that decision as critical. This is a practical review threshold. A clear best move can still be easy to spot.</li>
           <li>Count exact top choices separately. A second choice that gives up only a fraction of a point gets its measured loss. For moves outside the returned lines the exact loss is unknown.</li>
         </ol>
-        <p>This is a limited comparison of alternatives. We do not fit a probability for every legal move or estimate an intrinsic rating. The historical data lack equivalent multi-line searches, so the critical counts have no peer ranking. Deeper searches can change the result.</p>
+        <h3 className="font-display text-xl">What would a peer have played?</h3>
+        <p>For each critical decision, a logistic model estimates how often a player of that game’s rating would choose the top move. It uses the gap, the leading evaluation, the stage of the game, the number of legal moves and whether the player is in check. It also considers whether the top move gives check, makes a capture or captures the piece that just moved. The player’s actual choice never enters the prediction.</p>
+        <p>We add those chances to get the expected count. For example, 60% and 90% together imply 1.5 expected matches in two positions. We divide by the number of decisions for the expected rate. The difference is the player’s actual rate minus that expected rate.</p>
+        <p>We require a completed review with at least {MIN_CRITICAL} supported critical decisions from {MIN_GAMES} games. Only ratings {MIN_RATING}–{MAX_RATING} in bands with at least 50 critical decisions and 20 players qualify. If the sample is short, try the full review. We also recalculate the difference after dropping each game in turn to show how much a single game matters. That range measures sensitivity only.</p>
+        <p>This simplified approach estimates the top choice only. It cannot give a probability for every legal move, an intrinsic rating or a cheating probability. See <a className="underline" href="#study">The study</a> for performance on separate games.</p>
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">
         <h2 className="font-display text-2xl font-medium">Limits and local data</h2>
-        <p>The built-in sample comes from the beginning of one month and includes games selected for server analysis. It pools blitz time controls. Local and server searches may disagree. A public account mark cannot establish which games, if any, involved assistance.</p>
-        <p>The optional study adds player-games to this device’s peer comparison. Historical difficulty rates stay fixed. Registered bots do not receive human peer comparisons.</p>
+        <p>The general reference comes from one month and the critical-move study spans three monthly slices. Both use games selected for server analysis and pool blitz time controls. Live games can also use local evaluations to select undecided positions, which can differ from server evaluations. A public account mark cannot establish which games, if any, involved assistance.</p>
+        <p>The optional study adds player-games to this device’s general comparison. Historical difficulty rates and the critical model stay fixed. Registered bots do not receive human peer comparisons.</p>
         <p>Requests go to Lichess. The browser can retain recent usernames, game evaluations, reviewed lines and optional study rows. Clear site data to erase all local records. Cancelling a check preserves completed evaluations when storage is available.</p>
         <p>Keep any concerns private. <ExtLink href="https://lichess.org/report">Lichess moderators</ExtLink> can review reports.</p>
       </Sheet>

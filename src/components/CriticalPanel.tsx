@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import { GAP_POINTS, PER_GAME, reviewPositions, type Candidate, type Review } from '../lib/critical';
 import { isAbort } from '../lib/lichess';
 import { cn } from '../utils/cn';
-import { Button, ExtLink, Notice, Sheet, Stat } from './ui';
+import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
+import { PEER_NODES } from '../lib/criticalFeatures';
+import { compareCritical } from '../lib/criticalPeers';
+import { CriticalComparison } from './CriticalComparison';
 
 const glyphs = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -33,7 +36,7 @@ function Board({ candidate: c, move }: { candidate: Candidate; move: string }) {
   );
 }
 
-function Position({ item }: { item: Review }) {
+function Position({ item, expected }: { item: Review; expected?: number }) {
   const { candidate: c, lines, rank } = item;
   const [move, setMove] = useState(c.played);
   const black = c.ply % 2 === 1;
@@ -49,6 +52,9 @@ function Position({ item }: { item: Review }) {
           {item.gap.toFixed(1)} points separate the first two choices.{' '}
           {loss == null ? 'The played move has no exact value in these lines.' : `The played move lost ${loss.toFixed(1)} points against the best line.`}
         </p>
+        {expected != null && <p className="mt-3 border-l-2 border-felt pl-3 text-sm">
+          At rating <strong>{c.rating}</strong>, the model estimates that peers choose <strong>{lines[0].san}</strong> about <strong>{fmtPct(expected)}</strong> of the time in similar positions.
+        </p>}
         <p className="label mt-5 mb-2">Highlight a move · estimated win chance for the mover</p>
         {[...lines, ...(rank ? [] : [{ move: c.played, san: c.san, win: null }])].map(l =>
           <button key={l.move} type="button" aria-pressed={l.move === move} onClick={() => setMove(l.move)}
@@ -61,7 +67,8 @@ function Position({ item }: { item: Review }) {
   );
 }
 
-export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[]; positions: Candidate[]; nodes: number }) {
+export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sample: Candidate[]; positions: Candidate[]; nodes: number; bot: boolean }) {
+  const [nodes, setNodes] = useState<number>(bot ? effort : PEER_NODES);
   const [full, setFull] = useState(false);
   const candidates = full ? positions : sample;
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -72,6 +79,17 @@ export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[
   const [index, setIndex] = useState(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+
+  function changeBudget(next: number) {
+    if (nodes === next || running) return;
+    setNodes(next);
+    setReviews([]);
+    setIndex(0);
+    setFull(false);
+    setAll(false);
+    setDone(0);
+    setMessage('');
+  }
 
   async function start(expand = full) {
     setFull(expand);
@@ -92,15 +110,25 @@ export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[
   const critical = running ? [] : reviews.filter(r => r.critical);
   const visible = running ? [] : [...(all || !critical.length ? reviews : critical)].sort((a, b) => b.gap - a.gap || a.candidate.game.localeCompare(b.candidate.game) || a.candidate.ply - b.candidate.ply);
   const item = visible[index];
+  const complete = !running && !message && done === candidates.length && reviews.length === done;
+  const peers = useMemo(() => compareCritical(reviews, nodes, complete, bot), [reviews, nodes, complete, bot]);
   return (
     <Sheet className="border-ink p-5 sm:p-8">
       <p className="label mb-1">Stockfish · Compare alternatives</p>
       <h2 className="font-display text-3xl">Critical positions</h2>
       <p className="mt-2 max-w-[72ch] text-soft">Compare up to three moves at each decision. Start with up to {PER_GAME} evenly spaced positions per game or review every eligible position. A gap of at least {GAP_POINTS} win-probability points between the best and second move marks a critical position. Even an obvious recapture can qualify.</p>
+      {!bot && !!candidates.length && <div className="mt-4">
+        {effort !== PEER_NODES && <Segmented
+          legend="Review mode" value={nodes} onChange={changeBudget} disabled={running}
+          options={[{ value: PEER_NODES, label: 'Peer comparison' }, { value: effort, label: 'Deeper review' }]} />}
+        <p className="mt-2 text-sm text-soft">{nodes === PEER_NODES
+          ? 'The comparison uses the same 40k search as the reference games. It estimates how often rating peers would find the top move in similar positions.'
+          : 'Deeper review uses your selected effort. Switch back to peer comparison to use the reference search.'}</p>
+      </div>}
       {!candidates.length ? <p className="mt-4">No eligible positions with two or more legal moves.</p> :
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {running ? <Button variant="ghost" onClick={() => controller.current?.abort()}>Stop review</Button> :
-            (done < candidates.length || message) && <Button onClick={() => void start()}>{done ? 'Resume review' : `Review ${candidates.length} positions`}</Button>}
+            (reviews.length < candidates.length || message) && <Button onClick={() => void start()}>{done ? 'Resume review' : `Review ${candidates.length} positions`}</Button>}
           {!running && !full && positions.length > sample.length && <Button variant="ghost" onClick={() => void start(true)}>
             Review all {positions.length} positions
           </Button>}
@@ -108,7 +136,7 @@ export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[
         </div>}
       {running && <progress aria-label="Position review progress" className="mt-3 w-full accent-ink" value={done} max={candidates.length} />}
       {message && <div className="mt-4"><Notice>{message}</Notice></div>}
-      {!running && done > reviews.length && <p className="mt-3 text-sm">{done - reviews.length} positions lacked complete lines and were excluded.</p>}
+      {!running && done > reviews.length && <p className="mt-3 text-sm">{done - reviews.length} positions lacked complete lines. Peer comparison requires a complete review.</p>}
       {!running && item && <>
         {!critical.length && <p className="mt-4 text-sm text-soft">No reviewed position reached the {GAP_POINTS}-point threshold. Showing the largest gaps available.</p>}
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -116,6 +144,7 @@ export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[
           <Stat label="Top choice in critical positions" value={critical.length ? critical.filter(x => x.rank === 1).length + ' / ' + critical.length : '—'} sub="Exact move matches" />
           <Stat label="Games reviewed" value={new Set(reviews.map(r => r.candidate.game)).size} sub={done < candidates.length ? "Partial review" : full || positions.length === sample.length ? "All eligible decisions processed" : "Sampled decisions only"} />
         </div>
+        {peers && <CriticalComparison result={peers} canExpand={!full && positions.length > sample.length} />}
         <div className="my-5 flex flex-wrap items-center justify-between gap-2 border-y border-rule py-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-ink" checked={all || !critical.length} disabled={!critical.length}
             onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include smaller gaps</label>
@@ -125,8 +154,8 @@ export function CriticalPanel({ sample, positions, nodes }: { sample: Candidate[
             <Button variant="ghost" className="px-3" disabled={index >= visible.length - 1} onClick={() => setIndex(index + 1)}>Next</Button>
           </div>
         </div>
-        <Position key={item.candidate.game + '/' + item.candidate.ply} item={item} />
-        <p className="mt-5 max-w-[78ch] text-sm text-soft">Largest gaps first. This sample has no matched peer baseline. Search depth can change the rankings, and a large gap alone says little about how difficult a move was for a human.</p>
+        <Position key={item.candidate.game + '/' + item.candidate.ply} item={item} expected={peers?.probabilities.get(item)} />
+        <p className="mt-5 max-w-[78ch] text-sm text-soft">Largest gaps first. Engine rankings can change with search depth. The peer estimate describes move choices and cannot establish whether a player received assistance.</p>
       </>}
     </Sheet>
   );

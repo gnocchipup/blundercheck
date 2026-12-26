@@ -289,8 +289,8 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
       {!run && !result && !error && (
         <div className="grid gap-x-8 gap-y-5 border-t border-rule pt-6 sm:grid-cols-3">
           {[
-            ['Game comparison', 'Compare accuracy, mistakes and consistency after move 8. Peer comparisons require at least 10 usable games.'],
-            ['Critical positions', 'Review a sample of moves on the board. Stockfish compares the strongest choices and shows how much separated them.'],
+            ['Game comparison', 'Compare accuracy, mistakes and consistency after move 8. These game averages require at least 10 usable games.'],
+            ['Critical positions', 'See how often the player chose the top move when one option stood out, compared with the expected rate for their rating and positions.'],
             ['Limits', 'Unusual performance can have many explanations. These measurements cannot establish whether a player received assistance.'],
           ].map(([h, t]) => (
             <div key={h}>
@@ -367,7 +367,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
         </div>}
       </Sheet>
 
-      {rows.length > 0 && <CriticalPanel sample={result.sample} positions={result.candidates} nodes={result.nodes} />}
+      {rows.length > 0 && <CriticalPanel sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
       {comparison && (
         <Sheet className="p-5 sm:p-8">
           <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>

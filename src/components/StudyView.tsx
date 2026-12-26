@@ -5,6 +5,7 @@ import { isAbort, lichess, type NetState } from '../lib/lichess';
 import { quantile } from '../lib/stats';
 import { runStudy, type StudyProgress } from '../lib/study';
 import { BandChart } from './charts';
+import { CriticalStudy } from './CriticalStudy';
 import { Button, ExtLink, fmtInt, fmtPct, Notice, SectionHead, Segmented, Sheet, Stat, useTick } from './ui';
 
 export interface BuiltinMeta {
@@ -181,6 +182,8 @@ export function StudyView({
         </div>
       </Sheet>
 
+      <CriticalStudy />
+
       {base.tierRates && base.tierN && base.hardPerGame && (
         <Sheet className="p-5 sm:p-8">
           <SectionHead kicker="Historical reference" title="Precision by estimated difficulty">
@@ -216,7 +219,7 @@ export function StudyView({
           </div>
           <p className="mt-4 max-w-[78ch] text-[0.925rem] text-soft">
             The easiest and hardest tiers differ by {tierGap[0]} to {tierGap[1]} percentage points depending on rating. Across tiers, the difference between the top and bottom rating bands is {bandGap[0]} to {bandGap[1]} points.
-            These tables do not contain multiple engine lines, so they cannot provide a reference for the critical-position review.
+            The critical-position comparison uses the separate multi-line study above.
           </p>
         </Sheet>
       )}
