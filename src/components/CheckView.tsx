@@ -1,0 +1,477 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { CriticalPanel } from './CriticalPanel';
+import { peer, comparePlayer, type Baseline, type Comparison, type SignalKey } from '../lib/baseline';
+import { runCheck, type CheckProgress, type CheckResult, type Stage } from '../lib/check';
+import { isAbort, lichess, type NetState } from '../lib/lichess';
+import { cn } from '../utils/cn';
+import { GameStrip, TierBars } from './charts';
+import { Button, ExtLink, fmtInt, fmtPct, Notice, Segmented, Sheet, Stat, useTick, ZRuler } from './ui';
+
+const RECENT_KEY = 'fairplay.recent.v2';
+interface Recent {
+  name: string;
+  n: number;
+  at: number;
+}
+
+const SIGNALS: Record<SignalKey, { name: string; what: string; fmt: (v: number) => string }> = {
+  acc: { name: 'Move accuracy', what: 'Average accuracy after the opening.', fmt: v => v.toFixed(1) + '%' },
+  prec: { name: 'Precision', what: 'Moves losing under 2 win-probability points in undecided positions.', fmt: v => fmtPct(v, 1) },
+  hard: { name: 'Difficult positions', what: 'The same loss threshold in the hardest tier of the historical model.', fmt: v => fmtPct(v, 1) },
+  err: { name: 'Error rate', what: 'Moves costing at least 10 win-probability points.', fmt: v => fmtPct(v, 1) },
+  cons: { name: 'Variation across games', what: 'Standard deviation of game accuracy.', fmt: v => '±' + v.toFixed(1) + ' pts' },
+  time: { name: 'Tempo variation', what: 'Standard deviation of move times divided by their mean.', fmt: v => v.toFixed(2) },
+};
+
+const zText = (z: number) => (z >= 6 ? '+6 SD or more' : z <= -3 ? '−3 SD or less' : `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)} SD`);
+
+function parseName(raw: string): string {
+  let s = raw.trim();
+  const m = /lichess\.org\/@\/([^/?#\s]+)/i.exec(s);
+  if (m) s = m[1];
+  return s.replace(/^@/, '');
+}
+
+function useNet(): NetState {
+  const [s, set] = useState<NetState>({ phase: 'idle', until: 0, requests: 0, rateLimited: 0 });
+  useEffect(() => lichess.subscribe(set), []);
+  return s;
+}
+
+const STAGES: { key: Stage; label: string }[] = [
+  { key: 'profile', label: 'Look up the account' },
+  { key: 'games', label: 'Fetch the latest rated blitz games' },
+  { key: 'engine', label: 'Evaluate games Lichess has not analysed' },
+  { key: 'score', label: 'Compare with rating peers' },
+];
+
+function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; onCancel: () => void }) {
+  const net = useNet();
+  useTick(true, 500);
+  const at = STAGES.findIndex((s) => s.key === p.stage);
+  const frac = p.positionsTotal ? (p.positionsDone ?? 0) / p.positionsTotal : 0;
+  let eta = '';
+  if (p.engineStartedAt && frac > 0.04) {
+    const left = ((Date.now() - p.engineStartedAt) / frac) * (1 - frac);
+    eta = left > 90000 ? `about ${Math.round(left / 60000)} min left` : `about ${Math.max(5, Math.round(left / 5000) * 5)} s left`;
+  }
+  const secs = Math.max(0, Math.ceil((net.until - Date.now()) / 1000));
+  return (
+    <Sheet className="rise p-5 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="label">Checking</p>
+          <p className="truncate font-display text-2xl font-medium">{name}</p>
+        </div>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      <ol className="mt-5 space-y-3" aria-live="polite">
+        {STAGES.map((s, i) => {
+          const state = i < at ? 'done' : i === at ? 'active' : 'todo';
+          return (
+            <li key={s.key} className="flex gap-3">
+              <span
+                className={cn('num mt-0.5 flex size-6 shrink-0 items-center justify-center border text-xs', state === 'done' ? 'border-ink bg-ink text-sheet' : state === 'active' ? 'border-ink' : 'border-rule-strong text-soft')}
+                aria-hidden
+              >
+                {state === 'done' ? '✓' : i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className={cn(state === 'todo' && 'text-soft', state === 'active' && 'font-semibold')}>
+                  {s.label}
+                  <span className="sr-only">{state === 'done' ? ' (done)' : state === 'active' ? ' (in progress)' : ''}</span>
+                </p>
+                {s.key === 'games' && p.fetched != null && (
+                  <p className="text-sm text-soft">
+                    {p.fetched} games found · {p.withServerEvals} already evaluated by Lichess
+                    {p.fromCache ? ` · ${p.fromCache} evaluated here before` : ''}
+                  </p>
+                )}
+                {s.key === 'engine' && state === 'done' && !p.toAnalyse && <p className="text-sm text-soft">Nothing to do, every game already had evaluations.</p>}
+                {s.key === 'engine' && state === 'active' && (
+                  <div className="mt-1.5">
+                    <div className="h-2 border border-ink bg-sheet">
+                      {p.engines ? <div className="h-full bg-ink transition-[width] duration-300" style={{ width: `${frac * 100}%` }} /> : <div className="working h-full w-full opacity-70" />}
+                    </div>
+                    <p className="num mt-1.5 text-[0.8125rem] text-soft">
+                      {p.engines
+                        ? `Stockfish 19 lite × ${p.engines} · game ${Math.min((p.gamesDone ?? 0) + 1, p.toAnalyse ?? 0)} of ${p.toAnalyse} · ${fmtInt(p.positionsDone ?? 0)} / ${fmtInt(p.positionsTotal ?? 0)} positions${eta ? ` · ${eta}` : ''}`
+                        : 'Starting Stockfish 19 lite in your browser…'}
+                    </p>
+                  </div>
+                )}
+                {state === 'active' && (s.key === 'profile' || s.key === 'games') && (
+                  <p className="text-sm text-soft">
+                    {net.phase === 'cooldown'
+                      ? `Lichess asked us to slow down. Waiting ${secs} s before continuing, as its API rules require.`
+                      : net.phase === 'pausing'
+                        ? 'Pausing briefly between requests to go easy on Lichess.'
+                        : 'Waiting for Lichess…'}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </Sheet>
+  );
+}
+
+export function CheckView({ base, baselineGames }: { base: Baseline; baselineGames: number }) {
+  const [input, setInput] = useState('');
+  const [max, setMax] = useState(30);
+  const [nodes, setNodes] = useState(100000);
+  const [formError, setFormError] = useState('');
+  const [run, setRun] = useState<{ name: string; progress: CheckProgress } | null>(null);
+  const [error, setError] = useState<{ name: string; message: string } | null>(null);
+  const [result, setResult] = useState<CheckResult | null>(null);
+  const [recent, setRecent] = useState<Recent[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  });
+  const abort = useRef<AbortController | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const comparison = useMemo(() => result && result.rows.length >= 10 && result.profile.title !== 'BOT'
+    ? comparePlayer(base, result.rows) : null, [base, result]);
+
+  async function start(raw: string) {
+    const name = parseName(raw);
+    if (!/^[A-Za-z0-9_-]{2,30}$/.test(name)) {
+      setFormError('Enter a Lichess username: 2–30 letters, digits, underscores or hyphens.');
+      return;
+    }
+    setFormError('');
+    setInput(name);
+    setError(null);
+    setResult(null);
+    abort.current?.abort();
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setRun({ name, progress: { stage: 'profile' } });
+    try {
+      const res = await runCheck(name, { max, nodes }, (progress) => !ctl.signal.aborted && setRun({ name, progress }), ctl.signal, base.diff);
+      if (ctl.signal.aborted) return;
+      setResult(res);
+      setRun(null);
+      setRecent((old) => {
+        const next = [{ name: res.profile.name, n: res.rows.length, at: res.at }, ...old.filter((r) => r.name.toLowerCase() !== res.profile.name.toLowerCase())].slice(0, 6);
+        try {
+          localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+        } catch {
+          /* history is optional */
+        }
+        return next;
+      });
+      requestAnimationFrame(() => resultRef.current?.focus({ preventScroll: false }));
+    } catch (e) {
+      if (isAbort(e) || ctl.signal.aborted) return;
+      setRun(null);
+      setError({ name, message: e instanceof Error ? e.message : 'Something went wrong. Try again.' });
+    }
+  }
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void start(input);
+  };
+  const cancel = () => {
+    abort.current?.abort();
+    setRun(null);
+  };
+  const busy = run != null;
+
+  return (
+    <div className="space-y-8">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:items-end">
+        <div>
+          <p className="label mb-2">Lichess · rated blitz · first-pass screen</p>
+          <h1 className="font-display text-[2.6rem] font-medium leading-[1.02] tracking-tight sm:text-6xl">
+            Which moves <em className="font-normal italic">mattered most?</em>
+          </h1>
+          <p className="mt-4 max-w-[58ch] text-[1.05rem] text-soft">
+            Compare a player’s recent games with rating peers, then explore the positions where one move stood out. The reference study covers {fmtInt(baselineGames)} evaluated blitz games.
+          </p>
+        </div>
+        <form onSubmit={onSubmit} noValidate className="min-w-0 border border-ink bg-sheet p-4 sm:p-5">
+          <label htmlFor="suspect" className="label">
+            Lichess username
+          </label>
+          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+            <input
+              id="suspect"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={busy}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={80}
+              placeholder="e.g. the name from your last game"
+              aria-invalid={Boolean(formError)}
+              aria-describedby={formError ? 'suspect-error' : undefined}
+              className="num min-h-11 min-w-0 flex-1 border border-rule-strong bg-paper px-3 text-base placeholder:text-soft/80 focus:border-ink disabled:opacity-60"
+            />
+            <Button type="submit" disabled={busy || !input.trim()}>
+              {busy ? 'Checking…' : 'Run check'}
+            </Button>
+          </div>
+          {formError && (
+            <p id="suspect-error" className="mt-2 text-sm text-flag" role="alert">
+              {formError}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">
+            <Segmented legend="Games to pull" value={max} onChange={setMax} disabled={busy} options={[20, 30, 40, 50].map((v) => ({ value: v, label: String(v) }))} />
+            <Segmented
+              legend="Engine effort"
+              value={nodes}
+              onChange={setNodes}
+              disabled={busy}
+              options={[
+                { value: 40000, label: 'Quick', hint: '40k nodes per position' },
+                { value: 100000, label: 'Standard', hint: '100k nodes per position' },
+                { value: 300000, label: 'Deep', hint: '300k nodes per position; about 3× slower' },
+              ]}
+            />
+          </div>
+          {recent.length > 0 && !busy && (
+            <div className="mt-4 border-t border-rule pt-3">
+              <p className="label mb-1.5">Checked earlier</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {recent.map((r) => (
+                  <li key={r.name}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInput(r.name);
+                        void start(r.name);
+                      }}
+                      className="num inline-flex min-h-9 max-w-[14rem] items-center gap-2 border border-rule-strong px-2.5 text-[0.8125rem] hover:border-ink"
+                    >
+                      <span className="truncate">{r.name}</span>
+                      <span className="text-soft">{r.n} games</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </form>
+      </div>
+
+      {run && <ProgressPanel name={run.name} p={run.progress} onCancel={cancel} />}
+
+      {error && (
+        <Notice tone="flag" title={`Could not check “${error.name}”`}>
+          <p>{error.message}</p>
+          <button type="button" className="mt-2 font-semibold underline underline-offset-[3px]" onClick={() => void start(error.name)}>
+            Try again
+          </button>
+        </Notice>
+      )}
+
+      {result && (
+        <div ref={resultRef} tabIndex={-1} className="rise space-y-6 outline-none">
+          <ResultView result={result} comparison={comparison} base={base} />
+        </div>
+      )}
+
+      {!run && !result && !error && (
+        <div className="grid gap-x-8 gap-y-5 border-t border-rule pt-6 sm:grid-cols-3">
+          {[
+            ['Game comparison', 'Compare accuracy, mistakes and consistency after move 8. Peer comparisons require at least 10 usable games.'],
+            ['Critical positions', 'Review a sample of moves on the board. Stockfish compares the strongest choices and shows how much separated them.'],
+            ['Limits', 'Unusual performance can have many explanations. These measurements cannot establish whether a player received assistance.'],
+          ].map(([h, t]) => (
+            <div key={h}>
+              <h2 className="font-display text-lg font-medium">{h}</h2>
+              <p className="mt-1 text-[0.925rem] text-soft">{t}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResultView({ result, comparison, base }: { result: CheckResult; comparison: Comparison | null; base: Baseline }) {
+  const { profile, rows } = result;
+  const avgRating = rows.length ? rows.reduce((s, r) => s + r.r, 0) / rows.length : 0;
+  const facts = [
+    profile.blitzRating != null && `Blitz ${profile.blitzRating}${profile.provisional ? '?' : ''}`,
+    profile.blitzGames != null && `${fmtInt(profile.blitzGames)} blitz games`,
+    profile.createdAt != null && `joined ${new Date(profile.createdAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`,
+  ].filter(Boolean);
+  const reportUrl = `https://lichess.org/report?username=${encodeURIComponent(profile.name)}`;
+
+  return (
+    <>
+      <Sheet className="p-5 sm:p-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-rule pb-4">
+          <div className="min-w-0">
+            <p className="label">Account</p>
+            <p className="flex min-w-0 items-baseline gap-2 font-display text-2xl font-medium sm:text-3xl">
+              {profile.title && <span className="num shrink-0 text-base text-flag">{profile.title}</span>}
+              <ExtLink href={`https://lichess.org/@/${encodeURIComponent(profile.name)}`} className="truncate">
+                {profile.name}
+              </ExtLink>
+            </p>
+          </div>
+          <p className="num text-sm text-soft">{facts.join(' · ')}</p>
+        </div>
+
+        <div className="mt-4 space-y-3 empty:hidden">
+          {profile.tosViolation && (
+            <Notice tone="flag" title="Lichess has already marked this account">
+              The account carries a Terms of Service violation mark from Lichess’ own moderators. The mark does not identify what happened in these games.
+            </Notice>
+          )}
+          {profile.disabled && <Notice tone="neutral" title="This account is closed">Closed accounts often have no games left to read.</Notice>}
+          {profile.title === 'BOT' && <Notice tone="neutral" title="This is a registered bot">Human peer comparisons are disabled for registered bots.</Notice>}
+          {profile.provisional && <Notice tone="warn">A provisional rating may change quickly. Treat the peer comparison as approximate.</Notice>}
+          {rows.some(r => r.r < 900 || r.r > 2500) && <Notice>For ratings beyond 900–2500 the comparison uses the nearest available band.</Notice>}
+          {result.engineError && (
+            <Notice tone="warn" title="Local analysis interrupted">{result.engineError} The counts below include all completed evaluations.</Notice>
+          )}
+        </div>
+        <div className="mt-6 grid gap-6 md:grid-cols-2">
+          <div>
+            <p className="label">Average move accuracy</p>
+            <p className="num mt-1 text-5xl tracking-tight sm:text-6xl">{rows.length ? (rows.reduce((s, r) => s + r.acc, 0) / rows.length).toFixed(1) + '%' : '—'}</p>
+            {comparison && <p className="mt-2 text-soft">Peers at roughly {Math.round(avgRating)} averaged {peer(base, avgRating, 'acc')?.mean.toFixed(1)}%. The chart shows the middle 80% of peer games.</p>}
+            <div className="mt-5 grid grid-cols-2 gap-4">
+              <Stat label="Games used" value={rows.length + ' / ' + result.fetched} sub={result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
+              <Stat label="Evaluation sources" value={result.fromLichess + ' / ' + result.fromCache + ' / ' + result.fromEngine} sub="Lichess / cached / new" />
+              {comparison && <>
+                <Stat label="Mean loss per move" value={Math.round(comparison.acplMean) + ' cp'} sub={'Peers ' + peer(base, avgRating, 'acpl')?.mean.toFixed(0) + ' cp'} />
+                <Stat label="Top 10% accuracy" value={comparison.elite + ' of ' + comparison.n} sub="By rating in each game" />
+              </>}
+            </div>
+          </div>
+          {rows.length > 0 && <div className="min-w-0"><h3 className="mb-3 font-semibold">Accuracy by game</h3><GameStrip rows={rows} peer={comparison ? peer(base, avgRating, 'acc') : null} /></div>}
+        </div>
+        {profile.title !== 'BOT' && rows.length < 20 && <div className="mt-5">
+          <Notice tone="warn" title={rows.length < 10 ? 'Too few games for a peer comparison' : 'Small sample'}>
+            {!result.fetched ? 'No rated blitz games were returned.' : rows.length < 10 ? 'At least 10 usable games are needed. Try a larger sample.' : 'A short streak can shift these results. Consider checking 40 or 50 games.'}
+          </Notice>
+        </div>}
+      </Sheet>
+
+      {rows.length > 0 && <CriticalPanel sample={result.sample} positions={result.candidates} nodes={result.nodes} />}
+      {comparison && (
+        <Sheet className="p-5 sm:p-8">
+          <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>
+          <p className="mt-1 max-w-[72ch] text-[0.95rem] text-soft">
+            Markers to the right indicate greater accuracy, fewer errors or less variation. The grey zone spans two standard deviations either side of the reference. These measurements overlap.
+          </p>
+          <ul className="mt-5 divide-y divide-rule border-y border-rule">
+            {comparison.signals.map((s) => {
+              const meta = SIGNALS[s.key];
+              return (
+                <li key={s.key} className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] md:items-center">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="font-semibold">{meta.name}</span>
+                    </p>
+                    <p className="text-[0.9rem] text-soft">{meta.what}</p>
+                    {s.value != null && s.peer != null && (
+                      <p className="num mt-1 text-[0.875rem]">
+                        {meta.fmt(s.value)} <span className="text-soft">vs {meta.fmt(s.peer)} for peers</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <ZRuler z={s.z} />
+                    <p className="num flex justify-between gap-3 text-[0.8125rem]">
+                      <span className="text-soft">{s.z == null ? 'Not enough data' : 'Relative to peers'}</span>
+                      <span>{s.z == null ? '' : zText(s.z)}</span>
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {comparison.hard && <div className="mt-6 grid gap-6 md:grid-cols-2">
+            <div>
+              <h3 className="font-display text-xl">Precision by estimated difficulty</h3>
+              <p className="mt-2 text-soft">In the hardest historical tier, {comparison.hard.hits} of {comparison.hard.n} moves lost under two win-probability points. Peers averaged {fmtPct(comparison.hard.peer, 1)}.</p>
+              <p className="mt-2 text-sm text-soft">These tiers use board features across all eligible moves. The critical-position review above measures the actual gap between engine choices in a smaller sample.</p>
+            </div>
+            <TierBars tiers={comparison.hard.tiers} />
+          </div>}
+        </Sheet>
+      )}
+
+      {rows.length > 0 && (
+        <Sheet className="p-5 sm:p-8">
+          <h2 className="font-display text-2xl font-medium">Games read</h2>
+          <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Games table">
+            <table className="w-full min-w-[640px] border-collapse text-left text-[0.875rem]">
+              <thead>
+                <tr className="border-b border-ink">
+                  {['Date', 'Opponent', 'Result', 'Accuracy', 'Avg. loss', 'Errors', 'Tempo', 'Evals'].map((h, i) => (
+                    <th key={h} scope="col" className={cn('label py-2 pr-3 font-normal', i >= 3 && i <= 6 && 'text-right')}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...rows].reverse().map((r) => (
+                  <tr key={r.g} className="border-b border-rule">
+                    <td className="num whitespace-nowrap py-2 pr-3 text-soft">{r.t ? new Date(r.t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : ''}</td>
+                    <td className="max-w-[14rem] py-2 pr-3">
+                      <ExtLink href={`https://lichess.org/${r.g}${r.color === 'black' ? '/black' : ''}`} className="block truncate">
+                        {r.opp}
+                      </ExtLink>
+                      <span className="num text-[0.75rem] text-soft">
+                        {r.oppR} · as {r.color}
+                      </span>
+                    </td>
+                    <td className="py-2 pr-3">{r.res === 1 ? 'Won' : r.res === 0 ? 'Lost' : 'Draw'}</td>
+                    <td className="num py-2 pr-3 text-right">{r.acc.toFixed(1)}%</td>
+                    <td className="num py-2 pr-3 text-right">{Math.round(r.acpl)} cp</td>
+                    <td className="num py-2 pr-3 text-right">{fmtPct(r.err)}</td>
+                    <td className="num py-2 pr-3 text-right">{r.tcv == null ? 'n/a' : r.tcv.toFixed(2)}</td>
+                    <td className="py-2 pr-3 text-soft">{r.src === 'lichess' ? 'Lichess' : r.src === 'cache' ? 'Cached' : 'Stockfish 19 lite'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 max-w-[72ch] text-[0.8125rem] text-soft">
+            Avg. loss is centipawns given away per move. Errors is the share of moves costing 10+ points of win probability. Tempo is the variation in time per move (higher is more
+            uneven). Only moves after move 8 count.
+          </p>
+        </Sheet>
+      )}
+
+      <div className="grid gap-4 border border-ink bg-sheet p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-medium">This is a first look, not a finding</h2>
+          <p className="mt-1.5 max-w-[70ch] text-[0.925rem] text-soft">
+            Strong players on new accounts and short streaks can produce unusual results. The data cannot determine whether someone used outside help. Keep concerns private and use Lichess moderation channels.
+          </p>
+        </div>
+        <a
+          href={reportUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="inline-flex min-h-11 items-center justify-center whitespace-nowrap border border-ink px-5 font-semibold hover:bg-ink hover:text-sheet"
+        >
+          Report on Lichess
+        </a>
+      </div>
+    </>
+  );
+}
