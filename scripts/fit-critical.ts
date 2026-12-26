@@ -10,9 +10,9 @@ const source = 'scripts/data/critical-observations.json';
 const output = 'src/data/critical-reference.json';
 const refresh = process.argv.includes('--refresh');
 const raw = JSON.parse(fs.readFileSync(refresh ? 'ref/critical-work/observations.json' : source, 'utf8'));
-const { spec, rows } = raw as { spec: { months:string[]; nodes:number; engine:string; gap:number; lines:number; sample:number; variables:string[] }; rows:RecordRow[] };
+const { spec, rows } = raw as { spec: { months:string[]; nodes:number; engine:string; gap:number; lines:number; sample:number; variables:string[]; excludeRecaptures:boolean }; rows:RecordRow[] };
 const version = createRequire(import.meta.url)('stockfish/package.json').version;
-if (version !== spec.engine || spec.nodes !== PEER_NODES || spec.gap !== GAP_POINTS || spec.lines !== LINES ||
+if (!spec.excludeRecaptures || version !== spec.engine || spec.nodes !== PEER_NODES || spec.gap !== GAP_POINTS || spec.lines !== LINES ||
     spec.sample !== PER_GAME || JSON.stringify(spec.variables) !== JSON.stringify(VARIABLES)) throw Error('Rebuild the searches for this configuration');
 if (new Set(rows.map(r => r.id)).size !== rows.length || !rows.every(r =>
     r.rating >= MIN_RATING && r.rating <= MAX_RATING && spec.months.includes(r.month) &&

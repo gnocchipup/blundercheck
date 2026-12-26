@@ -17,6 +17,7 @@ export interface Candidate {
   played: string;
   san: string;
   count: number;
+  previousCaptureTo: string | null;
 }
 
 export interface Line {
@@ -30,6 +31,7 @@ export interface Review {
   lines: (Line & { san: string; win: number })[];
   gap: number;
   rank: number | null;
+  recapture: boolean;
   critical: boolean;
 }
 
@@ -38,6 +40,7 @@ export function eligiblePositions(game: Game, white: boolean, evals: (number | n
   const board = new Chess();
   const history: string[] = [];
   const options: Candidate[] = [];
+  let previousCaptureTo: string | null = null;
   try {
     for (let i = 0; i < game.moves.length; i++) {
       const before = evals[i];
@@ -50,9 +53,10 @@ export function eligiblePositions(game: Game, white: boolean, evals: (number | n
         game: game.id, rating: (white ? game.white : game.black).rating,
         opponent: (white ? game.black : game.white).name, ply: i,
         position: 'position startpos moves ' + history.join(' '), fen: m.before,
-        played, san: m.san, count,
+        played, san: m.san, count, previousCaptureTo,
       });
       history.push(played);
+      previousCaptureTo = m.captured ? m.to : null;
     }
   } catch {
     return [];
@@ -101,7 +105,9 @@ export function describe(candidate: Candidate, data: { depth: number; lines: Lin
   });
   const gap = lines[0].win - lines[1].win;
   const rank = lines.findIndex(l => l.move === candidate.played) + 1 || null;
-  return { candidate, depth: data.depth, lines, gap, rank, critical: gap >= GAP_POINTS };
+  // Classify by the best line regardless of whether the player found it.
+  const recapture = lines[0].san.includes('x') && lines[0].move.slice(2, 4) === candidate.previousCaptureTo;
+  return { candidate, depth: data.depth, lines, gap, rank, recapture, critical: gap >= GAP_POINTS && !recapture };
 }
 
 export async function analyseChoice(engine: UciEngine, c: Candidate, nodes: number, signal?: AbortSignal) {

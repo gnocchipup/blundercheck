@@ -80,6 +80,27 @@ test('critical gap is separate from the exact played move and near-equivalent ch
   assert.equal(result(200,others[2]).rank, null);
 });
 
+test('a best-line recapture is excluded even when missed, other captures still count', () => {
+  const black = eligiblePositions(game, false, ev);
+  const first = eligible.find(c => c.san === 'cxb5')!;
+  const reply = black.find(c => c.san === 'axb5')!;
+  assert.equal(first.previousCaptureTo, null);
+  assert.equal(reply.previousCaptureTo, 'b5');
+  for (const c of [first, reply]) {
+    const others = new Chess(c.fen).moves({ verbose: true }).map(m => m.lan).filter(m => m !== c.played);
+    const lines = [c.played, ...others.slice(0, 2)].map((move, i) => ({ move, cp: i ? 0 : 200 }));
+    for (const played of [c.played, others[0]]) {
+      const r = describe({ ...c, played }, {depth:10, lines})!;
+      assert.equal(r.recapture, c === reply);
+      assert.equal(r.critical, c === first);
+    }
+    const otherBest = describe(c, { depth: 10, lines: [
+      { move: others[0], cp: 200 }, { move: c.played, cp: 0 }, { move: others[1], cp: -10 },
+    ] })!;
+    assert.equal(otherBest.critical, true);
+  }
+});
+
 test('429 deadline survives both cancellation and final retry exhaustion', async t => {
   const c = new LichessClient();
   c.cooldownMs = 55;

@@ -3,6 +3,7 @@ import { eligiblePositions, samplePositions, type Candidate } from './critical';
 import type { DiffModel } from './difficulty';
 import { extractRows, fromLichessJson, MIN_MOVES, OPENING_PLIES, type Game, type Row } from './features';
 import { isAbort, lichess } from './lichess';
+import { studyGames, studyRequest } from './performance';
 
 export interface ProfileInfo {
   id: string;
@@ -32,6 +33,7 @@ export interface CheckProgress {
 }
 
 export interface CheckResult {
+  matched: boolean;
   profile: ProfileInfo;
   /** The suspect's rows, oldest game first. */
   rows: Row[];
@@ -53,7 +55,7 @@ const MIN_PLIES = OPENING_PLIES + 2 * MIN_MOVES;
 
 export async function runCheck(
   username: string,
-  opts: { max: number; nodes: number },
+  opts: { max: number; nodes: number; matched?: boolean },
   onProgress: (p: CheckProgress) => void,
   signal: AbortSignal,
   model?: DiffModel | null,
@@ -79,8 +81,10 @@ export async function runCheck(
   };
 
   report({ stage: 'games' });
-  const raw = await lichess.games(profile.id, { max: opts.max }, signal);
-  const games = raw.map(fromLichessJson).filter((g): g is Game => g != null);
+  const matched = !!opts.matched;
+  const raw = await lichess.games(profile.id, matched ? studyRequest : { max: opts.max }, signal);
+  const games = matched ? studyGames(raw, profile.id).map(s => s.game)
+    : raw.map(fromLichessJson).filter((g): g is Game => g != null);
   const isSuspect = (r: Row) => r.p === profile.id;
 
   const rows: Row[] = [];
@@ -170,5 +174,5 @@ export async function runCheck(
   const notAnalysed = raw.length - rows.length - tooShort;
   report({ stage: 'score' });
   rows.sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
-  return { profile, rows, candidates, sample, fetched: raw.length, fromLichess, fromCache, fromEngine, tooShort, notAnalysed, engineError, nodes: opts.nodes, at: Date.now() };
+  return { matched, profile, rows, candidates, sample, fetched: raw.length, fromLichess, fromCache, fromEngine, tooShort, notAnalysed, engineError, nodes: opts.nodes, at: Date.now() };
 }

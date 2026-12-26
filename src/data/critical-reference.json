@@ -5,6 +5,7 @@
       "2025-11",
       "2025-12"
     ],
+    "excludeRecaptures": true,
     "bytes": 16000000,
     "engine": "19.0.2",
     "nodes": 40000,
@@ -17,39 +18,39 @@
       "win",
       "ply",
       "capture",
-      "recapture",
+      "captureLastMover",
       "check",
       "inCheck",
       "logChoices"
     ]
   },
   "beta": [
-    0.313423,
-    0.496861,
-    0.802581,
-    -0.178419,
-    -0.53436,
-    0.343668,
-    1.079521,
-    -0.168066,
-    -1.30459,
-    -0.833107
+    0.347161,
+    0.469569,
+    0.652234,
+    -0.080918,
+    -0.510059,
+    0.321751,
+    0.123664,
+    -0.127513,
+    -1.151473,
+    -0.794402
   ],
   "training": {
     "games": 1005,
     "searched": 17869,
     "complete": 17869,
-    "players": 846,
-    "critical": 2483,
-    "hits": 1852
+    "players": 704,
+    "critical": 1633,
+    "hits": 1055
   },
   "holdout": {
     "games": 317,
     "searched": 6291,
     "complete": 6291,
-    "players": 275,
-    "critical": 894,
-    "hits": 683
+    "players": 247,
+    "critical": 578,
+    "hits": 382
   },
   "bands": [
     {
@@ -57,15 +58,15 @@
       "games": 120,
       "searched": 1440,
       "complete": 1440,
-      "players": 95,
-      "critical": 253,
-      "hits": 162,
+      "players": 86,
+      "critical": 177,
+      "hits": 92,
       "validation": {
-        "n": 80,
-        "actual": 0.6875,
-        "expected": 0.658975,
-        "brier": 0.188174,
-        "ratingOnlyBrier": 0.218114
+        "n": 55,
+        "actual": 0.6,
+        "expected": 0.552558,
+        "brier": 0.223097,
+        "ratingOnlyBrier": 0.24618
       }
     },
     {
@@ -73,15 +74,15 @@
       "games": 120,
       "searched": 1615,
       "complete": 1615,
-      "players": 90,
-      "critical": 227,
-      "hits": 133,
+      "players": 79,
+      "critical": 167,
+      "hits": 78,
       "validation": {
-        "n": 75,
-        "actual": 0.76,
-        "expected": 0.683656,
-        "brier": 0.148836,
-        "ratingOnlyBrier": 0.195011
+        "n": 47,
+        "actual": 0.638298,
+        "expected": 0.564255,
+        "brier": 0.217905,
+        "ratingOnlyBrier": 0.241482
       }
     },
     {
@@ -89,15 +90,15 @@
       "games": 120,
       "searched": 1825,
       "complete": 1825,
-      "players": 100,
-      "critical": 291,
-      "hits": 212,
+      "players": 78,
+      "critical": 186,
+      "hits": 118,
       "validation": {
-        "n": 74,
-        "actual": 0.743243,
-        "expected": 0.713908,
-        "brier": 0.192731,
-        "ratingOnlyBrier": 0.192491
+        "n": 46,
+        "actual": 0.673913,
+        "expected": 0.605696,
+        "brier": 0.22906,
+        "ratingOnlyBrier": 0.226941
       }
     },
     {
@@ -105,15 +106,15 @@
       "games": 120,
       "searched": 2018,
       "complete": 2018,
-      "players": 103,
-      "critical": 291,
-      "hits": 216,
+      "players": 86,
+      "critical": 193,
+      "hits": 126,
       "validation": {
-        "n": 95,
-        "actual": 0.621053,
-        "expected": 0.703672,
-        "brier": 0.18513,
-        "ratingOnlyBrier": 0.247052
+        "n": 62,
+        "actual": 0.435484,
+        "expected": 0.591927,
+        "brier": 0.260155,
+        "ratingOnlyBrier": 0.281928
       }
     },
     {
@@ -121,15 +122,15 @@
       "games": 120,
       "searched": 2318,
       "complete": 2318,
-      "players": 102,
-      "critical": 307,
-      "hits": 231,
+      "players": 82,
+      "critical": 202,
+      "hits": 135,
       "validation": {
-        "n": 119,
-        "actual": 0.764706,
-        "expected": 0.733791,
-        "brier": 0.157597,
-        "ratingOnlyBrier": 0.180036
+        "n": 82,
+        "actual": 0.682927,
+        "expected": 0.647375,
+        "brier": 0.203313,
+        "ratingOnlyBrier": 0.217701
       }
     },
     {
@@ -137,15 +138,15 @@
       "games": 120,
       "searched": 2202,
       "complete": 2202,
-      "players": 102,
-      "critical": 300,
-      "hits": 235,
+      "players": 78,
+      "critical": 187,
+      "hits": 128,
       "validation": {
-        "n": 112,
-        "actual": 0.803571,
-        "expected": 0.795004,
-        "brier": 0.128632,
-        "ratingOnlyBrier": 0.158427
+        "n": 66,
+        "actual": 0.681818,
+        "expected": 0.689333,
+        "brier": 0.203377,
+        "ratingOnlyBrier": 0.216767
       }
     },
     {
@@ -153,15 +154,15 @@
       "games": 120,
       "searched": 2440,
       "complete": 2440,
-      "players": 107,
-      "critical": 326,
-      "hits": 265,
+      "players": 91,
+      "critical": 205,
+      "hits": 148,
       "validation": {
-        "n": 108,
-        "actual": 0.805556,
-        "expected": 0.789587,
-        "brier": 0.148263,
-        "ratingOnlyBrier": 0.155688
+        "n": 76,
+        "actual": 0.736842,
+        "expected": 0.715627,
+        "brier": 0.187909,
+        "ratingOnlyBrier": 0.193139
       }
     },
     {
@@ -169,15 +170,15 @@
       "games": 120,
       "searched": 2711,
       "complete": 2711,
-      "players": 105,
-      "critical": 325,
-      "hits": 264,
+      "players": 90,
+      "critical": 214,
+      "hits": 155,
       "validation": {
-        "n": 149,
-        "actual": 0.805369,
-        "expected": 0.827196,
-        "brier": 0.131314,
-        "ratingOnlyBrier": 0.157812
+        "n": 102,
+        "actual": 0.72549,
+        "expected": 0.756604,
+        "brier": 0.182527,
+        "ratingOnlyBrier": 0.200499
       }
     },
     {
@@ -185,60 +186,60 @@
       "games": 45,
       "searched": 1300,
       "complete": 1300,
-      "players": 42,
-      "critical": 163,
-      "hits": 134,
+      "players": 34,
+      "critical": 102,
+      "hits": 75,
       "validation": {
-        "n": 82,
-        "actual": 0.841463,
-        "expected": 0.854188,
-        "brier": 0.109413,
-        "ratingOnlyBrier": 0.132863
+        "n": 42,
+        "actual": 0.714286,
+        "expected": 0.767641,
+        "brier": 0.19001,
+        "ratingOnlyBrier": 0.205573
       }
     }
   ],
   "validation": {
-    "n": 894,
-    "actual": 0.763982,
-    "expected": 0.759063,
-    "brier": 0.151876,
-    "ratingOnlyBrier": 0.179173
+    "n": 578,
+    "actual": 0.6609,
+    "expected": 0.664109,
+    "brier": 0.207876,
+    "ratingOnlyBrier": 0.222716
   },
   "sampleValidation": {
-    "n": 194,
-    "actual": 0.804124,
-    "expected": 0.75691,
-    "brier": 0.125099,
-    "ratingOnlyBrier": 0.156541
+    "n": 127,
+    "actual": 0.716535,
+    "expected": 0.666622,
+    "brier": 0.174486,
+    "ratingOnlyBrier": 0.197488
   },
   "calibration": [
     {
-      "n": 82,
-      "actual": 0.439024,
-      "expected": 0.440869,
-      "brier": 0.245944,
-      "ratingOnlyBrier": 0.31067
+      "n": 70,
+      "actual": 0.457143,
+      "expected": 0.449647,
+      "brier": 0.246578,
+      "ratingOnlyBrier": 0.260026
     },
     {
-      "n": 232,
-      "actual": 0.612069,
-      "expected": 0.614829,
-      "brier": 0.236669,
-      "ratingOnlyBrier": 0.264034
+      "n": 273,
+      "actual": 0.611722,
+      "expected": 0.614064,
+      "brier": 0.234341,
+      "ratingOnlyBrier": 0.249626
     },
     {
-      "n": 239,
-      "actual": 0.778243,
-      "expected": 0.778278,
-      "brier": 0.170971,
-      "ratingOnlyBrier": 0.182739
+      "n": 199,
+      "actual": 0.753769,
+      "expected": 0.767578,
+      "brier": 0.181675,
+      "ratingOnlyBrier": 0.191823
     },
     {
-      "n": 341,
-      "actual": 0.935484,
-      "expected": 0.920243,
-      "brier": 0.058183,
-      "ratingOnlyBrier": 0.087316
+      "n": 36,
+      "actual": 0.916667,
+      "expected": 0.888672,
+      "brier": 0.076754,
+      "ratingOnlyBrier": 0.116878
     }
   ]
 }

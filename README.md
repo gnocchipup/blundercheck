@@ -12,11 +12,13 @@ The main result gives average accuracy, game coverage, six separate measures and
 
 1. Under **Critical positions**, choose the sample or **Review all**. The sample takes up to four evenly spaced decisions per game. The full review uses every eligible decision, including positions from games already analysed by Lichess.
 2. **Peer comparison** uses Stockfish 19 lite with up to three lines and a fixed 40,000 nodes per decision, matching the separate reference study. With Standard or Deep selected you can switch to **Deeper review** at your chosen budget. Deeper lines are for exploration only. The browser caches completed searches separately by node budget when local storage is available.
-3. The board lists the largest gaps first. Choose a move to highlight its source and destination, use **Next** to browse, or open the original position on Lichess. **Include smaller gaps** shows the rest of the reviewed decisions.
+3. The board lists the largest gaps first. Choose a move to highlight its source and destination, use **Next** to browse, or open the original position on Lichess. **Include recaptures and smaller gaps** shows the rest of the reviewed decisions.
 
 A decision is eligible after move 8 when the evaluation before the move gives a win chance strictly between 15% and 85% and there are at least two legal options. Selection does not use whether the player made a mistake. A critical position has a gap of at least 10 estimated win-probability points between the two leading choices at a common completed search depth. The 10-point cutoff and four-position sample are practical defaults in `src/lib/critical.ts`.
 
-An exact match uses the played move and the leading engine move in UCI notation. For other moves in the returned lines, the board shows the size of the loss. Moves outside these lines have no exact value in this review. A large gap can arise in an obvious position.
+When the previous move captured and the best line captures back on its destination square, the decision is excluded regardless of what the player did. The same rule applies to model training, testing and live reviews. Other large gaps can still arise in obvious positions.
+
+An exact match uses the played move and the leading engine move in UCI notation. For other moves in the returned lines, the board shows the size of the loss. Moves outside these lines have no exact value in this review.
 
 ### What the critical comparison means
 
@@ -25,6 +27,19 @@ Each eligible critical position receives its own expected probability of a top c
 The comparison needs a completed review and at least 10 supported critical moves across five games. Ratings outside 800–2599 and bands with fewer than 50 critical moves or 20 contributing players are excluded. We show the smallest and largest differences after omitting each game in turn. This describes dependence on single games. It is neither a confidence interval nor a cheating probability. The simplified model estimates top choices only and does not implement a full intrinsic performance rating.
 
 Historical difficulty tiers use seven board features, with precision defined as losing less than two estimated win-probability points. The bundled study uses the opening slice of November 2025 including 29,099 rated blitz games with server evaluations and usable rows. It stores 9,000 anonymised player-game rows. Feature version 2 corrects checking captures and promotions. The original pooled blitz clock metric is unchanged.
+
+The critical Z score is `(hits − Σp) / √Σ[p(1−p)]`. The upper tail comes from a Poisson-binomial distribution over the individual match probabilities. Both assume independent decisions with known probabilities. Correlation and prediction error can exaggerate apparent rarity.
+
+## Run the player study
+
+1. Open **Player study**. Choose one rating band and **Pilot · 1**, then **Start study**. The default all-band pilot targets nine accounts.
+2. Extend to 50 or 100 players per band with **Resume study**. The full target is 900 accounts × 30 player-games. Keep the tab open while running. CPU time and Lichess limits can stretch this over many hours. Pause and resume in the same browser on the same site. Each completed account is saved. An interrupted account is retried with the recent engine cache.
+3. Use **Export anonymous results** for the player summaries without names. The export is for analysis. The local checkpoint also contains public account IDs and the queue, and is specific to this model version. A study run on localhost will not populate GitHub Pages or another browser.
+4. Under **Check a player**, enable **Match the player study**, run the check and choose **Review all**. Both paths take the first 30 usable games from the newest 50 server-analysed rated blitz games, requiring a rating of 800–2599 and excluding bots. Each account is assigned by mean game rating. A regular check still supports the critical comparison on its own.
+
+The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. Every fifth accepted account per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
+
+The score combines critical Z (50%), move quality (35%) and the share of games above peer-average quality (15%). Quality averages rating-standardised accuracy, precision when available, inverted error rate and inverted centipawn loss within each game using the fixed bundled reference. Games receive equal weight. Timing is descriptive. Each component is standardised using calibration accounts in the same band. The 0–100 score is the empirical percentile of the weighted sum with half credit for ties. The weights are provisional and the components can overlap.
 
 ## Development
 
@@ -56,10 +71,10 @@ The critical study covers 24,160 Stockfish searches on 1,322 rated blitz games i
 
 | Split | Games | Positions | Critical decisions | Players with critical decisions |
 | --- | ---: | ---: | ---: | ---: |
-| October–November 2025, training | 1,005 | 17,869 | 2,483 | 846 |
-| December 2025, held out | 317 | 6,291 | 894 | 275 |
+| October–November 2025, training | 1,005 | 17,869 | 1,633 | 704 |
+| December 2025, held out | 317 | 6,291 | 578 | 247 |
 
-On the held-out decisions, the model predicted a 75.9% match rate and the observed rate was 76.4%. Brier score (mean squared prediction error, lower is better) was 0.152 with position features versus 0.179 for rating alone. Results vary by band. In the 1400–1599 test band, 70.4% predicted versus 62.1% observed illustrates why overall accuracy cannot guarantee a precise estimate for one player. The four-position sample contained 194 critical decisions, with 75.7% predicted versus 80.4% observed. Prefer **Review all**.
+On the held-out decisions, the model predicted a 66.4% match rate and the observed rate was 66.1%. Brier score (mean squared prediction error, lower is better) was 0.208 with position features versus 0.223 for rating alone. In the 1400–1599 band the model predicted 59.2% and observed 43.5%, a sizeable difference despite the close overall match. The four-position sample contained 127 critical decisions, with 66.7% predicted versus 71.7% observed. Prefer **Review all**.
 
 All slices start at the beginning of the month and include games selected for server analysis. Local evaluations may admit different positions. The comparison has no labels for outside assistance, and the reference represents individual decisions, not the spread of skill across multi-game accounts.
 

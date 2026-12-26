@@ -7,6 +7,9 @@ import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
 import { PEER_NODES } from '../lib/criticalFeatures';
 import { compareCritical } from '../lib/criticalPeers';
 import { CriticalComparison } from './CriticalComparison';
+import { PerformanceScore } from './PerformanceScore';
+import type { Row } from '../lib/features';
+import { STUDY_GAMES } from '../lib/performance';
 
 const glyphs = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -52,6 +55,7 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
           {item.gap.toFixed(1)} points separate the first two choices.{' '}
           {loss == null ? 'The played move has no exact value in these lines.' : `The played move lost ${loss.toFixed(1)} points against the best line.`}
         </p>
+        {item.recapture && <p className="mt-2 text-sm">Excluded from critical positions because the best move recaptures on the same square.</p>}
         {expected != null && <p className="mt-3 border-l-2 border-felt pl-3 text-sm">
           At rating <strong>{c.rating}</strong>, the model estimates that peers choose <strong>{lines[0].san}</strong> about <strong>{fmtPct(expected)}</strong> of the time in similar positions.
         </p>}
@@ -67,9 +71,9 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
   );
 }
 
-export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sample: Candidate[]; positions: Candidate[]; nodes: number; bot: boolean }) {
+export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows }: { sample: Candidate[]; positions: Candidate[]; nodes: number; bot: boolean; studyRows?: Row[] }) {
   const [nodes, setNodes] = useState<number>(bot ? effort : PEER_NODES);
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(!!studyRows);
   const candidates = full ? positions : sample;
   const [reviews, setReviews] = useState<Review[]>([]);
   const [done, setDone] = useState(0);
@@ -85,7 +89,7 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sampl
     setNodes(next);
     setReviews([]);
     setIndex(0);
-    setFull(false);
+    setFull(!!studyRows);
     setAll(false);
     setDone(0);
     setMessage('');
@@ -116,7 +120,7 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sampl
     <Sheet className="border-ink p-5 sm:p-8">
       <p className="label mb-1">Stockfish · Compare alternatives</p>
       <h2 className="font-display text-3xl">Critical positions</h2>
-      <p className="mt-2 max-w-[72ch] text-soft">Compare up to three moves at each decision. Start with up to {PER_GAME} evenly spaced positions per game or review every eligible position. A gap of at least {GAP_POINTS} win-probability points between the best and second move marks a critical position. Even an obvious recapture can qualify.</p>
+      <p className="mt-2 max-w-[72ch] text-soft">Compare up to three moves at each decision. Start with up to {PER_GAME} evenly spaced positions per game or review every eligible position. A critical position requires a gap of at least {GAP_POINTS} win-probability points between the best and second move. We exclude positions where the best move is an immediate recapture.</p>
       {!bot && !!candidates.length && <div className="mt-4">
         {effort !== PEER_NODES && <Segmented
           legend="Review mode" value={nodes} onChange={changeBudget} disabled={running}
@@ -128,7 +132,7 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sampl
       {!candidates.length ? <p className="mt-4">No eligible positions with two or more legal moves.</p> :
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {running ? <Button variant="ghost" onClick={() => controller.current?.abort()}>Stop review</Button> :
-            (reviews.length < candidates.length || message) && <Button onClick={() => void start()}>{done ? 'Resume review' : `Review ${candidates.length} positions`}</Button>}
+            (reviews.length < candidates.length || message) && <Button onClick={() => void start()}>{done ? 'Resume review' : `Review ${full ? 'all ' : ''}${candidates.length} positions`}</Button>}
           {!running && !full && positions.length > sample.length && <Button variant="ghost" onClick={() => void start(true)}>
             Review all {positions.length} positions
           </Button>}
@@ -136,18 +140,20 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot }: { sampl
         </div>}
       {running && <progress aria-label="Position review progress" className="mt-3 w-full accent-ink" value={done} max={candidates.length} />}
       {message && <div className="mt-4"><Notice>{message}</Notice></div>}
+      {studyRows && studyRows.length < STUDY_GAMES && <p className="mt-3 text-sm">Only {studyRows.length} qualifying games. The combined score needs {STUDY_GAMES}.</p>}
       {!running && done > reviews.length && <p className="mt-3 text-sm">{done - reviews.length} positions lacked complete lines. Peer comparison requires a complete review.</p>}
       {!running && item && <>
-        {!critical.length && <p className="mt-4 text-sm text-soft">No reviewed position reached the {GAP_POINTS}-point threshold. Showing the largest gaps available.</p>}
+        {!critical.length && <p className="mt-4 text-sm text-soft">No reviewed position qualified. Showing the largest gaps available.</p>}
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <Stat label="Critical positions" value={critical.length + ' / ' + reviews.length} sub="Among positions reviewed" />
+          <Stat label="Critical positions" value={critical.length + ' / ' + reviews.length} sub={reviews.filter(r => r.recapture && r.gap >= GAP_POINTS).length + ' large-gap recaptures excluded'} />
           <Stat label="Top choice in critical positions" value={critical.length ? critical.filter(x => x.rank === 1).length + ' / ' + critical.length : '—'} sub="Exact move matches" />
           <Stat label="Games reviewed" value={new Set(reviews.map(r => r.candidate.game)).size} sub={done < candidates.length ? "Partial review" : full || positions.length === sample.length ? "All eligible decisions processed" : "Sampled decisions only"} />
         </div>
+        {studyRows && peers && full && <PerformanceScore rows={studyRows} summary={peers.summary} />}
         {peers && <CriticalComparison result={peers} canExpand={!full && positions.length > sample.length} />}
         <div className="my-5 flex flex-wrap items-center justify-between gap-2 border-y border-rule py-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-ink" checked={all || !critical.length} disabled={!critical.length}
-            onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include smaller gaps</label>
+            onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include recaptures and smaller gaps</label>
           <div className="flex items-center gap-3">
             <Button variant="ghost" className="px-3" disabled={!index} onClick={() => setIndex(index - 1)}>Previous</Button>
             <span className="num text-sm">{index + 1} / {visible.length}</span>

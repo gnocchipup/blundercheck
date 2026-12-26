@@ -42,6 +42,13 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
           {s.n < 30 && <p className="mt-1 text-sm text-soft">Small sample. One move changes the rate by {(100 / s.n).toFixed(1)} points.</p>}
         </div>
       </div>
+      <div className="mt-4 border-t border-rule pt-3 text-sm">
+        <p className="label mb-1">How unusual was this result? · preliminary estimate</p>
+        <p>Critical Z <strong className="num">{s.z > 0 ? '+' : ''}{s.z.toFixed(2)}</strong>. If choices were independent, the model gives a
+          <strong className="num"> {s.tail < 0.0001 ? '<0.01%' : fmtPct(s.tail,2)} </strong>
+          chance of finding at least {s.hits} of these {s.n} moves.</p>
+        <p className="mt-1 text-soft">Decisions in a game and across a player’s games can be related. This can make a run look rarer than it is. This estimate cannot tell you whether someone used assistance.</p>
+      </div>
       {limits}
       {canExpand && sampleValidation && <p className="mt-3 text-sm text-soft">
         Sample review. In testing, sampled positions averaged {fmtPct(sampleValidation.actual,1)} top choices versus {fmtPct(sampleValidation.expected,1)} expected. Use “Review all” for a more reliable comparison.

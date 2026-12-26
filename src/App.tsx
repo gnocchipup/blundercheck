@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckView } from './components/CheckView';
+import { PlayerStudyView } from './components/PlayerStudyView';
+import { StudyMembers } from './components/PerformanceScore';
+import { loadPlayers } from './lib/playerStudy';
 import { MethodView } from './components/MethodView';
 import { StudyView, type BuiltinMeta } from './components/StudyView';
 import bundled from './data/baseline.json';
@@ -9,10 +12,11 @@ import type { Row } from './lib/features';
 import { loadStudyRows, saveStudyRows } from './lib/study';
 import { cn } from './utils/cn';
 
-type Tab = 'check' | 'study' | 'method';
+type Tab = 'check' | 'study' | 'players' | 'method';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'check', label: 'Check a player' },
   { key: 'study', label: 'The study' },
+  { key: 'players', label: 'Player study' },
   { key: 'method', label: 'Method & limits' },
 ];
 
@@ -21,7 +25,7 @@ const builtinRows = unpackRows(bundled.rows as unknown as PackedRow[]);
 
 const tabFromHash = (): Tab => {
   const h = window.location.hash.replace('#', '');
-  return h === 'study' || h === 'method' ? h : 'check';
+  return h === 'study' || h === 'method' || h === 'players' ? h : 'check';
 };
 
 function Mark() {
@@ -39,6 +43,7 @@ function Mark() {
 export default function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [studyRows, setStudyRows] = useState<Row[]>(loadStudyRows);
+  const [players, setPlayers] = useState(loadPlayers);
 
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
@@ -96,7 +101,12 @@ export default function App() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
         {/* Keep the check mounted so a running analysis survives a look at the other tabs. */}
         <div hidden={tab !== 'check'}>
-          <CheckView base={base} baselineGames={meta.evaluatedBlitzGames} />
+          <StudyMembers.Provider value={players.members}>
+            <CheckView base={base} baselineGames={meta.evaluatedBlitzGames} />
+          </StudyMembers.Provider>
+        </div>
+        <div hidden={tab !== 'players'}>
+          <PlayerStudyView study={players} onChange={setPlayers} />
         </div>
         <div hidden={tab !== 'study'}>
           <StudyView base={base} meta={meta} studyRows={studyRows} onStudyRows={onStudyRows} />

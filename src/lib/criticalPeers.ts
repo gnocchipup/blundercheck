@@ -7,7 +7,7 @@ export const MIN_CRITICAL = 10;
 export const MIN_GAMES = 5;
 
 const spec = reference.spec;
-const compatible = spec.nodes === PEER_NODES && spec.gap === GAP_POINTS && spec.lines === LINES &&
+const compatible = spec.excludeRecaptures && spec.nodes === PEER_NODES && spec.gap === GAP_POINTS && spec.lines === LINES &&
   spec.sample === PER_GAME && spec.variables.join() === VARIABLES.join() &&
   reference.beta.length === VARIABLES.length + 1 && reference.beta.every(Number.isFinite);
 
@@ -26,24 +26,40 @@ export interface Decision {
   expected: number;
 }
 
+// Poisson-binomial upper tail. The last bin absorbs all counts >= hits,
+// avoiding cancellation for particularly small tail probabilities.
+export function upperTail(probabilities: number[], hits: number) {
+  const mass = new Float64Array(hits + 1);
+  mass[0] = 1;
+  if (!hits) return 1;
+  for (const p of probabilities) {
+    mass[hits] += mass[hits - 1] * p;
+    for (let k = hits - 1; k > 0; k--) mass[k] = mass[k] * (1 - p) + mass[k - 1] * p;
+    mass[0] *= 1 - p;
+  }
+  return Math.min(1, mass[hits]);
+}
+
 // Each peer is scored on the same mix of positions as the account. Dropping one
 // game at a time measures sensitivity to individual games, not statistical significance.
 export function summarize(decisions: Decision[]) {
   const games = new Map<string, { n:number; residual:number }>();
-  let hits = 0, expected = 0;
+  let hits = 0, expected = 0, variance = 0;
   for (const d of decisions) {
     hits += +d.hit;
     expected += d.expected;
+    variance += d.expected * (1 - d.expected);
     const g = games.get(d.game) ?? { n:0, residual:0 };
     g.n++;
     g.residual += +d.hit - d.expected;
     games.set(d.game,g);
   }
   const n = decisions.length;
-  if (n < MIN_CRITICAL || games.size < MIN_GAMES) return null;
+  if (n < MIN_CRITICAL || games.size < MIN_GAMES || !(variance > 0)) return null;
   const differences = [...games.values()].map(g => (hits - expected - g.residual) / (n - g.n));
   return {
     n, hits, expected, games:games.size,
+    z:(hits - expected) / Math.sqrt(variance), tail:upperTail(decisions.map(d => d.expected), hits),
     actualRate:hits / n, expectedRate:expected / n, difference:(hits - expected) / n,
     low:Math.min(...differences), high:Math.max(...differences),
   };

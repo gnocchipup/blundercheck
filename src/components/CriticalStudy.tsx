@@ -14,7 +14,7 @@ export function CriticalStudy() {
         <Stat label="Test games" value={fmtInt(holdout.games)} sub={fmtInt(holdout.critical) + ' critical decisions'} />
         <Stat label="Test top choices" value={fmtPct(validation.actual,1)} sub={'Model expected ' + fmtPct(validation.expected,1)} />
       </div>
-      <p className="mt-5 text-sm text-soft">Training averages below mix different kinds of positions. The live comparison uses the individual rating and the actual mix of decisions, so the expected rate can differ from the table.</p>
+      <p className="mt-5 text-sm text-soft">We excluded positions where the best move immediately recaptures. Training averages below mix different kinds of positions. The live comparison uses the individual rating and the actual mix of decisions, so the expected rate can differ from the table.</p>
       <div className="mt-3 overflow-x-auto" role="region" aria-label="Critical moves by rating" tabIndex={0}>
         <table className="w-full min-w-[700px] text-right text-sm">
           <thead><tr className="label border-b border-ink">

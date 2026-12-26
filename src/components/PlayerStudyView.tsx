@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from 'react';
+import { BAND_CENTERS } from '../lib/baseline';
+import { isAbort } from '../lib/lichess';
+import { calibrate, MIN_FIT, MIN_TEST, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
+import { remaining, runPlayerStudy, savePlayers, studyCounts, studyVersion, type PlayerStudy } from '../lib/playerStudy';
+import { Button, fmtInt, Notice, SectionHead, Segmented, Sheet, Stat, useTick } from './ui';
+
+function download(study: PlayerStudy) {
+  const members = study.members.map(({ id: _id, ...data }) => data);
+  const blob = new Blob([JSON.stringify({ studyVersion, gamesPerPlayer: STUDY_GAMES, weights, members }, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'blundercheck-players-' + members.length + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onChange: (s: PlayerStudy) => void }) {
+  const [target, setTarget] = useState(study.target);
+  const [focus, setFocus] = useState(study.focus);
+  const [running, setRunning] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [timing, setTiming] = useState({ start: 0, count: 0, end: 0 });
+  const control = useRef<AbortController | null>(null);
+  useEffect(() => () => control.current?.abort(), []);
+  useTick(running, 1000);
+  const counts = studyCounts(study);
+  const left = remaining({ ...study, target, focus });
+  const total = target * (focus === -1 ? counts.length : 1);
+  const added = study.members.length - timing.count;
+  const elapsed = ((timing.end || Date.now()) - timing.start) / 1000;
+  const seconds = added && timing.start ? elapsed / added : 0;
+  const minutes = Math.ceil(seconds * left / 60);
+  const estimate = minutes >= 120 ? (minutes / 60).toFixed(1) + ' hours' : minutes + ' min';
+  const started = timing.start || study.tried.length || study.queue.length;
+
+  async function start() {
+    const ctl = new AbortController();
+    control.current = ctl;
+    setTiming({ start: Date.now(), count: study.members.length, end: 0 });
+    setError('');
+    setMessage('Starting study…');
+    setRunning(true);
+    try {
+      await runPlayerStudy({ ...study, focus, target }, ctl.signal, s => {
+        onChange(s);
+        savePlayers(s);
+      }, setMessage);
+    } catch (e) {
+      setMessage('Paused. Resume to retry any unfinished player.');
+      if (!isAbort(e)) setError(e instanceof Error ? e.message : 'Could not finish the study.');
+    } finally {
+      setTiming(t => ({ ...t, end: Date.now() }));
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <p className="label mb-2">Player study · local to this browser</p>
+        <h1 className="font-display text-4xl font-medium leading-tight sm:text-5xl">How unusual is a run of 30 games?</h1>
+        <p className="mt-4 max-w-[72ch] text-soft">Build a reference of players with complete critical-position reviews. Start with one player in a band to measure the time on this device. A full study covers 900 accounts and 27,000 player-games.</p>
+      </div>
+      <Sheet className="border-ink p-5 sm:p-8">
+        <div className="flex flex-wrap items-end gap-5">
+          <label className="label">Rating band
+            <select className="num mt-1.5 block min-h-10 border border-rule-strong bg-sheet px-3 text-sm text-ink" value={focus}
+              disabled={running} onChange={e => { setFocus(Number(e.target.value)); setMessage(''); }}>
+              <option value={-1}>All nine bands</option>
+              {BAND_CENTERS.map((c,i) => <option key={c} value={i}>{ratingBand(i)}</option>)}
+            </select>
+          </label>
+          <Segmented legend="Players per band" value={target} onChange={v => { setTarget(v); setMessage(''); }} disabled={running}
+            options={[{ value: 1, label: 'Pilot · 1' }, { value: 50, label: '50' }, { value: 100, label: '100' }]} />
+          {running ? <Button variant="ghost" onClick={() => control.current?.abort()}>Pause study</Button> :
+            <Button disabled={!left} onClick={() => void start()}>{!left ? 'Target reached' : started ? 'Resume study' : 'Start study'}</Button>}
+        </div>
+        <div className="mt-6 flex flex-wrap justify-between gap-2 text-sm">
+          <span className="num">{total - left} / {total} players toward target</span>
+          <span>{fmtInt(left * STUDY_GAMES)} player-games remaining</span>
+        </div>
+        <progress aria-label="Study target" value={total - left} max={total} className="mt-1 w-full accent-felt" />
+        {message && <p className="mt-2 text-sm" role="status">{message}</p>}
+        {error && <div className="mt-3"><Notice tone="warn">{error}</Notice></div>}
+        <p className="mt-3 max-w-[80ch] text-sm text-soft">Keep this tab open while running. Stockfish can use several CPU cores for hours. This browser saves each completed account and caches recent positions. You can pause, close and resume on this site. Use one study tab at a time.</p>
+        <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <Stat label="Players collected" value={fmtInt(study.members.length)} sub={fmtInt(study.tried.length) + (study.tried.length === 1 ? ' account screened' : ' accounts screened')} />
+          <Stat label="Player-games" value={fmtInt(study.members.length * STUDY_GAMES)} sub="30 per accepted account" />
+          <Stat label="Time per player" value={seconds ? Math.round(seconds) + ' s' : '—'}
+            sub={seconds && left ? 'Roughly ' + estimate + ' left at this pace' : 'Based on the current run'} />
+        </div>
+      </Sheet>
+      <Sheet className="p-5 sm:p-8">
+        <SectionHead title="Calibration by rating" kicker="Experimental performance score">
+          Every fifth accepted player tests the score. A band needs at least {MIN_FIT} calibration players and {MIN_TEST} held out. A pilot collects data without assigning a percentile.
+        </SectionHead>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[550px] text-right text-sm">
+            <thead><tr className="label border-b border-ink">{['Rating', 'Players', 'Calibration', 'Held out', 'Mean rank', 'In top 10%'].map(h =>
+              <th key={h} className="py-2 pr-2 font-normal first:text-left">{h}</th>)}</tr></thead>
+            <tbody className="num">{counts.map((count, i) => {
+              const scale = calibrate(study.members, i);
+              return <tr key={i} className={'border-b border-rule ' + (focus === i ? 'bg-paper' : '')}>
+                <th scope="row" className="py-2 text-left font-normal">{ratingBand(i)}</th>
+                <td className="pr-2">{count}</td><td className="pr-2">{scale.fit}</td><td className="pr-2">{scale.test}</td>
+                <td className="pr-2">{scale.rank ? scale.testMean.toFixed(1) : '—'}</td>
+                <td className="pr-2">{scale.rank ? scale.topDecile + ' / ' + scale.test : '—'}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+        <p className="mt-4 max-w-[80ch] text-sm text-soft">The last two columns describe held-out players. With representative samples, their mean percentile should be near 50 and roughly one in ten should reach 90. Small groups can vary a lot. These checks cannot validate detection of assistance.</p>
+        <p className="mt-3 max-w-[80ch] text-sm text-soft">We draw players from blitz arenas and their opponents, screening public account status and requiring 30 analysed games. This favours active players with frequent analysis. The same game may appear for both sides.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-4 text-sm">
+          <Button variant="ghost" disabled={!study.members.length} onClick={() => download(study)}>Export anonymous results</Button>
+          <a href="#check" className="underline">Check a player</a>
+          <a href="#method" className="underline">How scoring works</a>
+        </div>
+      </Sheet>
+    </div>
+  );
+}

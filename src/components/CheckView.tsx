@@ -123,6 +123,7 @@ function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; 
 export function CheckView({ base, baselineGames }: { base: Baseline; baselineGames: number }) {
   const [input, setInput] = useState('');
   const [max, setMax] = useState(30);
+  const [matched, setMatched] = useState(false);
   const [nodes, setNodes] = useState(100000);
   const [formError, setFormError] = useState('');
   const [run, setRun] = useState<{ name: string; progress: CheckProgress } | null>(null);
@@ -158,7 +159,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
     abort.current = ctl;
     setRun({ name, progress: { stage: 'profile' } });
     try {
-      const res = await runCheck(name, { max, nodes }, (progress) => !ctl.signal.aborted && setRun({ name, progress }), ctl.signal, base.diff);
+      const res = await runCheck(name, { max, nodes, matched }, (progress) => !ctl.signal.aborted && setRun({ name, progress }), ctl.signal, base.diff);
       if (ctl.signal.aborted) return;
       setResult(res);
       setRun(null);
@@ -230,6 +231,11 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
               {formError}
             </p>
           )}
+          <label className="mt-4 flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" className="accent-ink" checked={matched} disabled={busy} onChange={e => setMatched(e.target.checked)} />
+            Match the player study for a performance score
+          </label>
+          {matched ? <p className="mt-2 text-sm text-soft">Uses 30 qualifying games from the last 50 analysed by Lichess. Choose “Review all” after the check. A percentile requires enough local <a className="underline" href="#players">study players</a> in this band.</p> :
           <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">
             <Segmented legend="Games to pull" value={max} onChange={setMax} disabled={busy} options={[20, 30, 40, 50].map((v) => ({ value: v, label: String(v) }))} />
             <Segmented
@@ -243,7 +249,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
                 { value: 300000, label: 'Deep', hint: '300k nodes per position; about 3× slower' },
               ]}
             />
-          </div>
+          </div>}
           {recent.length > 0 && !busy && (
             <div className="mt-4 border-t border-rule pt-3">
               <p className="label mb-1.5">Checked earlier</p>
@@ -350,7 +356,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
             <p className="num mt-1 text-5xl tracking-tight sm:text-6xl">{rows.length ? (rows.reduce((s, r) => s + r.acc, 0) / rows.length).toFixed(1) + '%' : '—'}</p>
             {comparison && <p className="mt-2 text-soft">Peers at roughly {Math.round(avgRating)} averaged {peer(base, avgRating, 'acc')?.mean.toFixed(1)}%. The chart shows the middle 80% of peer games.</p>}
             <div className="mt-5 grid grid-cols-2 gap-4">
-              <Stat label="Games used" value={rows.length + ' / ' + result.fetched} sub={result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
+              <Stat label="Games used" value={rows.length + ' / ' + result.fetched} sub={result.matched ? 'Player study selection · up to 30 eligible games' : result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
               <Stat label="Evaluation sources" value={result.fromLichess + ' / ' + result.fromCache + ' / ' + result.fromEngine} sub="Lichess / cached / new" />
               {comparison && <>
                 <Stat label="Mean loss per move" value={Math.round(comparison.acplMean) + ' cp'} sub={'Peers ' + peer(base, avgRating, 'acpl')?.mean.toFixed(0) + ' cp'} />
@@ -367,7 +373,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
         </div>}
       </Sheet>
 
-      {rows.length > 0 && <CriticalPanel sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
+      {rows.length > 0 && <CriticalPanel studyRows={result.matched ? rows : undefined} sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
       {comparison && (
         <Sheet className="p-5 sm:p-8">
           <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>

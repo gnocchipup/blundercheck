@@ -18,7 +18,7 @@ import { MATE_CP, MIN_MOVES, OPENING_PLIES, type Game } from '../src/lib/feature
 const months = ['2025-10','2025-11','2025-12'];
 const work = 'ref/critical-work';
 const require = createRequire(import.meta.url);
-const spec = { months, bytes: 16_000_000, engine: require('stockfish/package.json').version as string,
+const spec = { months, excludeRecaptures:true, bytes: 16_000_000, engine: require('stockfish/package.json').version as string,
   nodes: PEER_NODES, gap: GAP_POINTS, lines: LINES, sample: PER_GAME, variables: VARIABLES };
 type Job = { game: Game; white: boolean; month: string };
 export type RecordRow = { id: string; month: string; rating: number; searched: number; complete: number; sampled: number;

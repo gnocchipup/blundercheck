@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import games from './games.json';
 import reference from '../src/data/critical-reference.json';
 import { describe, eligiblePositions, type Review } from '../src/lib/critical';
-import { compareCritical, expectedMatch, summarize } from '../src/lib/criticalPeers';
+import { compareCritical, expectedMatch, summarize, upperTail } from '../src/lib/criticalPeers';
 import { criticalFeatures, PEER_NODES } from '../src/lib/criticalFeatures';
 import type { Game } from '../src/lib/features';
 
@@ -60,6 +60,15 @@ test('sensitivity removes whole games, accounting for uneven counts',()=>{
   assert.equal(s.low,-0.5);
   assert.equal(s.high,1.5/9);
   assert.equal(s.difference,0.1);
+  assert.equal(s.z,1/Math.sqrt(2.5));
+  assert.equal(s.tail,386/1024);
+});
+
+test('upper tail sums unequal match probabilities, including extreme outcomes', () => {
+  assert.equal(upperTail([0.2,0.9], 0), 1);
+  assert.ok(Math.abs(upperTail([0.2,0.9], 1) - 0.92) < 1e-14);
+  assert.ok(Math.abs(upperTail([0.2,0.9], 2) - 0.18) < 1e-14);
+  assert.ok(upperTail(Array(100).fill(0.5), 100) === 2 ** -100);
 });
 
 test('bundled reference has sufficient observations and a distinct holdout',()=>{

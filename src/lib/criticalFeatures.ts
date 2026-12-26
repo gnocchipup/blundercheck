@@ -6,7 +6,7 @@ import { sigmoid } from './stats';
 export const PEER_NODES = 40_000;
 export const MIN_RATING = 800;
 export const MAX_RATING = 2599;
-export const VARIABLES = ['rating', 'logGap', 'win', 'ply', 'capture', 'recapture', 'check', 'inCheck', 'logChoices'] as const;
+export const VARIABLES = ['rating', 'logGap', 'win', 'ply', 'capture', 'captureLastMover', 'check', 'inCheck', 'logChoices'] as const;
 
 export const prediction = (beta: number[], x: number[]) =>
   sigmoid(beta.slice(1).reduce((sum, b, i) => sum + b * x[i], beta[0]));
