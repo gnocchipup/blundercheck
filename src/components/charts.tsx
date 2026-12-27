@@ -68,9 +68,14 @@ export function GameStrip({ rows, peer }: { rows: Row[]; peer: Dist | null }) {
         <span className="inline-flex items-center gap-1.5">
           <Dot res={0} /> loss
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-3 w-5 bg-felt/25" aria-hidden /> where 8 in 10 games by rating peers land
-        </span>
+        {peer && <>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-3 w-5 bg-felt/25" aria-hidden /> middle 80% of peer games
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-5 border-t border-dashed border-felt" aria-hidden /> peer median
+          </span>
+        </>}
       </figcaption>
     </figure>
   );
@@ -162,7 +167,7 @@ export function TierBars({ tiers }: { tiers: { n: number; rate: number; peer: nu
         ))}
       </div>
       <figcaption className="mt-2.5 text-[0.8125rem] text-soft">
-        Moves losing under two win-probability points.{' '}
+        Moves costing less than 2 percentage points of winning chances.{' '}
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span className="inline-block h-3 w-3 bg-felt/55" aria-hidden /> rating peers in this tier
         </span>{' '}

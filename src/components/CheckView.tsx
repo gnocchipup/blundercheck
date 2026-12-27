@@ -1,99 +1,20 @@
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { measure, measures, PerformanceScore, StudyMembers } from './PerformanceScore';
-import { performance, qualityBaseline, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
-import { playerScale } from '../lib/playerReference';
-import type { summarize } from '../lib/criticalPeers';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { PerformanceScore } from './PerformanceScore';
+import { GameIndicators, ScoreIndicators } from './Indicators';
+import { STUDY_GAMES } from '../lib/performance';
 import { CriticalPanel } from './CriticalPanel';
-import { peer, comparePlayer, type Baseline, type Comparison, type SignalKey } from '../lib/baseline';
+import { peer, comparePlayer, type Baseline, type Comparison } from '../lib/baseline';
 import { runCheck, type CheckProgress, type CheckResult, type Stage } from '../lib/check';
 import { isAbort, lichess, type NetState } from '../lib/lichess';
 import { cn } from '../utils/cn';
 import { GameStrip, TierBars } from './charts';
-import { Button, ExtLink, fmtInt, fmtPct, Notice, Segmented, Sheet, Stat, useTick, ZRuler } from './ui';
+import { Button, ExtLink, fmtInt, fmtPct, Notice, Segmented, Sheet, Stat, useTick } from './ui';
 
 const RECENT_KEY = 'fairplay.recent.v2';
 interface Recent {
   name: string;
   n: number;
   at: number;
-}
-
-const SIGNALS: Record<SignalKey, { name: string; what: string; fmt: (v: number) => string }> = {
-  acc: { name: 'Move accuracy', what: 'Average accuracy after the opening.', fmt: v => v.toFixed(1) + '%' },
-  prec: { name: 'Precision', what: 'Moves losing under 2 win-probability points in undecided positions.', fmt: v => fmtPct(v, 1) },
-  hard: { name: 'Difficult positions', what: 'The same loss threshold in the hardest tier of the historical model.', fmt: v => fmtPct(v, 1) },
-  err: { name: 'Error rate', what: 'Moves costing at least 10 win-probability points.', fmt: v => fmtPct(v, 1) },
-  acpl: { name: 'Average centipawn loss', what: 'Average loss per move after the opening. Lower is better.', fmt: v => v.toFixed(1) + ' cp' },
-  cons: { name: 'Variation across games', what: 'Spread of game accuracy, including both strong and weak games.', fmt: v => '±' + v.toFixed(1) + ' pts' },
-  time: { name: 'Tempo variation', what: 'Standard deviation of move times divided by their mean.', fmt: v => v.toFixed(2) },
-};
-
-const zText = (z: number) => (z >= 6 ? '+6 SD or more' : z <= -3 ? '−3 SD or less' : `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)} SD`);
-
-function Indicator({ name, what, values, z, source }: {
-  name: string; what: string; values: string; z: number | null; source: string;
-}) {
-  return <li className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] md:items-center">
-    <div>
-      <p className="font-semibold">{name}</p>
-      <p className="text-[0.9rem] text-soft">{what}</p>
-      {values && <p className="num mt-1 text-sm">{values}</p>}
-    </div>
-    <div className="min-w-0">
-      <ZRuler z={z} />
-      <p className="num flex justify-between gap-3 text-[0.8125rem]">
-        <span className="text-soft">{z == null ? 'Not enough data' : source}</span>
-        <span>{z == null ? '' : zText(z)}</span>
-      </p>
-    </div>
-  </li>;
-}
-
-const qualityKeys: SignalKey[] = ['acc', 'prec', 'err', 'acpl'];
-
-function GameIndicators({ comparison, quality }: { comparison: Comparison; quality: boolean }) {
-  return <ul className="mt-3 divide-y divide-rule border-y border-rule">
-    {comparison.signals.filter(s => qualityKeys.includes(s.key) === quality).map(s => {
-      const meta = SIGNALS[s.key];
-      const values = s.value == null || s.peer == null ? '' : meta.fmt(s.value) + ' vs ' + meta.fmt(s.peer) + ' for peers';
-      return <Indicator key={s.key} name={meta.name} what={meta.what} values={values} z={s.z}
-        source={quality ? 'Bundled game reference' : 'General reference'} />;
-    })}
-  </ul>;
-}
-
-export function ScoreIndicators({ rows, summary, matched }: {
-  rows: CheckResult['rows']; summary: ReturnType<typeof summarize>; matched: boolean;
-}) {
-  const members = useContext(StudyMembers);
-  const inputs = useMemo(() => comparePlayer(qualityBaseline(), rows), [rows]);
-  const p = matched ? performance(rows, summary) : null;
-  const scale = p && playerScale(members, p);
-  const components = p && scale?.rank ? scale.breakdown(p).components : [];
-  const descriptions = {
-    critical: p ? p.hits + ' of ' + p.n + ' top moves found against ' + p.expected.toFixed(1) + ' expected. Values below are Critical Z.' : '',
-    quality: 'Average rating-adjusted quality across the four measures below.',
-    consistency: p ? Math.round(p.consistency * rows.length) + ' of ' + rows.length + ' games above peer-average move quality.' : '',
-  };
-  return <Sheet className="border-ink p-5 sm:p-7">
-    <h2 className="font-display text-2xl font-medium">Performance score components</h2>
-    {p && scale?.rank ? <>
-      <p className="mt-1 text-sm text-soft">The markers show the adjusted Z values from the Overview against {scale.fit} {scale.source} study players rated {ratingBand(p.band)}. Right of centre means above average. The grey band spans ±2 SD.</p>
-      <ul className="mt-3 divide-y divide-rule border-y border-rule">
-        {components.map(c => <Indicator key={c.key} name={measures[c.key] + ' · ' + fmtPct(c.weight)}
-          what={descriptions[c.key]} z={c.adjusted} source={'Percentile ' + c.percentile.toFixed(1)}
-          values={measure(c.key, c.value) + ' vs ' + measure(c.key, c.mean) + ' for peers'} />)}
-      </ul>
-    </> : <p className="mt-2 text-sm text-soft">{!matched
-      ? 'The recent selection is separate from the score. The charts require 30 qualifying games.'
-      : !p ? 'The weighted charts need a complete review of 30 matched games and enough critical decisions.'
-        : 'The weighted charts need enough study players. See Overview for details.'}</p>}
-    {inputs && <>
-      <h3 className="mt-6 font-display text-xl">Move quality inputs</h3>
-      <p className="mt-1 text-sm text-soft">These measures share one {fmtPct(weights.quality)} weight. The charts compare the selected games with the bundled game reference. Lower errors and losses move the marker right.</p>
-      <GameIndicators comparison={inputs} quality />
-    </>}
-  </Sheet>;
 }
 
 function parseName(raw: string): string {
@@ -505,13 +426,13 @@ function GameDetails({ result, rows, study, matched, comparison, base }: {
           <div>
             <p className="label">Average move accuracy</p>
             <p className="num mt-1 text-5xl tracking-tight sm:text-6xl">{rows.length ? (rows.reduce((s, r) => s + r.acc, 0) / rows.length).toFixed(1) + '%' : '—'}</p>
-            {comparison && <p className="mt-2 text-soft">Peers at roughly {Math.round(avgRating)} averaged {peer(base, avgRating, 'acc')?.mean.toFixed(1)}%. The chart shows the middle 80% of peer games.</p>}
+            {comparison && <p className="mt-2 text-soft">Peers at roughly {Math.round(avgRating)} averaged {peer(base, avgRating, 'acc')?.mean.toFixed(1)}%. Each dot opens a game on Lichess.</p>}
             <div className="mt-5 grid grid-cols-2 gap-4">
               <Stat label="Games used" value={study ? rows.length : rows.length + ' / ' + result.fetched} sub={study || result.matched ? 'Player study selection · up to 30 eligible games' : result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
               <Stat label="Evaluation sources" value={study ? rows.length + ' / 0 / 0' : result.fromLichess + ' / ' + result.fromCache + ' / ' + result.fromEngine} sub="Lichess / cached / new" />
               {comparison && <>
                 <Stat label="Mean loss per move" value={Math.round(comparison.acplMean) + ' cp'} sub={'Peers ' + peer(base, avgRating, 'acpl')?.mean.toFixed(0) + ' cp'} />
-                <Stat label="Top 10% accuracy" value={comparison.elite + ' of ' + comparison.n} sub="By rating in each game" />
+                <Stat label="Games in the top 10%" value={comparison.elite + ' of ' + comparison.n} sub="By accuracy among rating peers" />
               </>}
             </div>
           </div>
@@ -519,15 +440,23 @@ function GameDetails({ result, rows, study, matched, comparison, base }: {
         </div>
       </Sheet>
       {comparison && <>
+        <details className="border-y border-rule-strong py-3 text-sm">
+          <summary className="cursor-pointer font-semibold">How to read the comparison charts</summary>
+          <div className="mt-2 max-w-[78ch] space-y-2 text-soft">
+            <p>The diamond marks this player. The middle line marks the peer average. Read the labels at each end to see what moving left or right means.</p>
+            <p>SD stands for standard deviation. It describes how far a result falls from the average on the adjusted scale. The shaded band runs from −2 to +2 SD. The diamond stops at ±4 SD, but the number shows the full value.</p>
+            <p>The explanations use the rounded figures shown. The charts adjust for factors such as rating and sample size, so the marker may differ from a simple comparison of the two numbers.</p>
+          </div>
+        </details>
         <ScoreIndicators rows={rows} summary={result.study.peers?.summary ?? null} matched={matched} />
         <Sheet className="p-5 sm:p-7">
           <h2 className="font-display text-2xl font-medium">Supplementary indicators</h2>
-          <p className="mt-1 text-sm text-soft">These charts provide context and have no weight in the performance score. Right of centre means greater precision or less variation.</p>
+          <p className="mt-1 text-sm text-soft">These measures do not affect the score. A player can have many strong games and still vary a lot from game to game.</p>
           <GameIndicators comparison={comparison} quality={false} />
           {comparison.hard && <div className="mt-6 grid gap-6 md:grid-cols-2">
             <div>
               <h3 className="font-display text-xl">Precision by estimated difficulty</h3>
-              <p className="mt-2 text-soft">In the hardest historical tier, {comparison.hard.hits} of {comparison.hard.n} moves lost under two win-probability points. Peers averaged {fmtPct(comparison.hard.peer, 1)}.</p>
+              <p className="mt-2 text-soft">The player made a precise move in {comparison.hard.hits} of {comparison.hard.n} difficult positions. Peers averaged {fmtPct(comparison.hard.peer, 1)}.</p>
               <p className="mt-2 text-sm text-soft">These tiers use board features across all eligible moves. The Positions tab shows the gap between engine choices.</p>
             </div>
             <TierBars tiers={comparison.hard.tiers} />
@@ -537,12 +466,12 @@ function GameDetails({ result, rows, study, matched, comparison, base }: {
 
       {rows.length > 0 && (
         <Sheet className="p-5 sm:p-8">
-          <h2 className="font-display text-2xl font-medium">Games read</h2>
+          <h2 className="font-display text-2xl font-medium">Games reviewed</h2>
           <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Games table">
             <table className="w-full min-w-[640px] border-collapse text-left text-[0.875rem]">
               <thead>
                 <tr className="border-b border-ink">
-                  {['Date', 'Opponent', 'Result', 'Accuracy', 'Avg. loss', 'Errors', 'Tempo', 'Evals'].map((h, i) => (
+                  {['Date', 'Opponent', 'Result', 'Accuracy', 'Avg. loss', 'Errors', 'Time variation', 'Analysis'].map((h, i) => (
                     <th key={h} scope="col" className={cn('label py-2 pr-3 font-normal', i >= 3 && i <= 6 && 'text-right')}>
                       {h}
                     </th>
@@ -573,8 +502,8 @@ function GameDetails({ result, rows, study, matched, comparison, base }: {
             </table>
           </div>
           <p className="mt-3 max-w-[72ch] text-[0.8125rem] text-soft">
-            Avg. loss is centipawns given away per move. Errors is the share of moves costing 10+ points of win probability. Tempo is the variation in time per move (higher is more
-            uneven). Only moves after move 8 count.
+            Only moves after move 8 count. Average loss is measured in centipawns per move. Errors cost at least 10 percentage points of winning chances.
+            Higher time variation means a less even pace. “Cached” means the browser reused an earlier analysis.
           </p>
         </Sheet>
       )}

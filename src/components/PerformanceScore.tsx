@@ -15,7 +15,7 @@ const signed = (v: number, digits = 2) => {
 export const measures = {
   critical: 'Critical choices',
   quality: 'Move quality',
-  consistency: 'Consistency',
+  consistency: 'Games above average',
 };
 export const measure = (key: keyof typeof weights, v: number) => key === 'consistency' ? fmtPct(v, 1) : signed(v);
 
@@ -104,7 +104,7 @@ function Breakdown({ p, scale }: { p: NonNullable<ReturnType<typeof performance>
   const band = ratingBand(p.band);
   return <details className="border-t border-rule px-5 py-4 sm:px-7">
       <summary className="cursor-pointer font-semibold">How the performance rank was calculated · Percentile {result.score.toFixed(1)}</summary>
-      <p className="mt-1 text-sm text-soft">Each measure is compared with the same {scale.fit} players. Multiply its adjusted Z by its weight to get its contribution.</p>
+      <p className="mt-1 text-sm text-soft">Each measure is compared with the same {scale.fit} players. Adjusted Z shows how many standard deviations the player is above or below their average. Multiply that number by the weight to get the contribution.</p>
       <div className="mt-4 hidden grid-cols-[1.65fr_repeat(5,1fr)] gap-2 text-right md:grid label">
         {['Measure', 'Player', 'Peer mean', 'Adjusted Z', 'Weight', 'Contribution'].map(h =>
           <span key={h} className="first:text-left">{h}</span>)}
@@ -129,12 +129,12 @@ function Breakdown({ p, scale }: { p: NonNullable<ReturnType<typeof performance>
         {' '}Ties count half. Totals use unrounded values.</p>
       <div className="mt-5 border-l-4 border-felt bg-paper px-4 py-3 text-sm">
         <p className="font-semibold">Critical moves · {p.hits} of {p.n} found, {p.expected.toFixed(1)} expected</p>
-        <p className="mt-1">The bundled model gives a Critical Z of {signed(p.critical)}. In your {band} study the mean was {signed(critical.mean)} and the standard deviation was {critical.sd.toFixed(2)}.</p>
+        <p className="mt-1">The bundled model gives a Critical Z of {signed(p.critical)}. In the {scale.source} study for {band}, the mean was {signed(critical.mean)} and the standard deviation was {critical.sd.toFixed(2)}.</p>
         <p className="num mt-2">({signed(p.critical)} {critical.mean < 0 ? '+' : '−'} {Math.abs(critical.mean).toFixed(2)}) ÷ {critical.sd.toFixed(2)} ≈ {signed(critical.adjusted)} adjusted Z</p>
       </div>
       <details className="mt-4 text-sm text-soft">
         <summary className="cursor-pointer font-semibold text-ink">Inputs and calibration checks</summary>
-        <p className="mt-2">Move quality averages rating-adjusted accuracy, precision when available, and inverted error rate and centipawn loss. Consistency counts games above average quality ({Math.round(p.consistency * STUDY_GAMES)} of {STUDY_GAMES}). Timing has no weight.</p>
+        <p className="mt-2">Move quality averages rating-adjusted accuracy, precision when available, and inverted error rate and centipawn loss. Games above average counts how often move quality exceeded the peer average ({Math.round(p.consistency * STUDY_GAMES)} of {STUDY_GAMES}). Variation in accuracy and time spent have no weight.</p>
         <p className="mt-2">For each measure we subtract the calibration mean and divide by its standard deviation, then multiply by its weight. Calculations use unrounded values. Standard deviations were {components.map(c => measures[c.key].toLowerCase() + ' ' + (c.key === 'consistency' ? fmtPct(c.sd, 1) : c.sd.toFixed(3))).join(', ')}.</p>
         <p className="mt-2">Among {scale.test} held-out players, {scale.topDecile} reached {ELEVATED} or higher. The mean rank was {scale.testMean.toFixed(1)}. Each calibration player moves the rank by {(100 / scale.fit).toFixed(1)} points. Small groups give coarse ranks.</p>
       </details>

@@ -34,16 +34,18 @@ export function CriticalComparison({ result }: { result: PeerResult }) {
           <p className="text-sm text-soft">The model uses the player’s rating in each game and the position before each move.</p>
         </div>
         <div>
-          <p className="num text-3xl tracking-tight">{signed(s.difference)} <span className="text-base">percentage points</span></p>
-          <p className="mt-2 text-sm">Across {s.games} games with critical moves. Leaving out one game at a time puts the difference between {signed(s.low)} and {signed(s.high)} points. This only measures sensitivity to individual games.</p>
-          {s.low < 0 && s.high > 0 && <p className="mt-1 text-sm">A single game can change which side of the estimate this lands on.</p>}
+          <p className="font-display text-2xl">{Math.abs(s.difference) < 0.0005 ? 'In line with expectations' :
+            (Math.abs(s.difference) * 100).toFixed(1) + ' percentage points ' + (s.difference > 0 ? 'above' : 'below') + ' expected'}</p>
+          <p className="mt-2 text-sm">The player faced these choices in {s.games} games. Removing one game at a time changes the gap to between {signed(s.low)} and {signed(s.high)} percentage points.</p>
+          {s.low < 0 && s.high > 0 && <p className="mt-1 text-sm">Leaving out a single game can flip the result from above to below the estimate.</p>}
           {s.n < 30 && <p className="mt-1 text-sm text-soft">Small sample. One move changes the rate by {(100 / s.n).toFixed(1)} points.</p>}
         </div>
       </div>
-      <div className="mt-4 grid gap-3 border-t border-rule pt-3 sm:grid-cols-3">
+      <h3 className="mt-4 border-t border-rule pt-3 font-display text-xl">How often would peers find the best move?</h3>
+      <div className="mt-2 grid gap-3 sm:grid-cols-3">
         {matchGroups(result.probabilities).map(g => <div key={g.name}>
           <p className="font-semibold">{g.name}</p>
-          <p className="text-xs text-soft">{g.range} of peers expected to find it</p>
+          <p className="text-xs text-soft">{g.range} of peers</p>
           <p className="mt-1 text-sm">{g.n ? <><strong className="num">{g.hits} / {g.n}</strong> found · {g.expected.toFixed(1)} expected</> : 'No positions'}</p>
         </div>)}
       </div>

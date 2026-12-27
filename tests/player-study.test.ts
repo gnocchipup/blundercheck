@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PerformanceScore, StudyMembers } from '../src/components/PerformanceScore';
-import { ScoreIndicators } from '../src/components/CheckView';
+import { ScoreIndicators } from '../src/components/Indicators';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
 import { bundledPlayers, playerScale } from '../src/lib/playerReference';
@@ -160,17 +160,17 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   assert.match(partial, /Found 29/);
   assert.match(partial, /critical moves found/);
   assert.doesNotMatch(partial, /Weighted total/);
-  const uncovered = render([], checked.studyRows.map(r => ({...r, r: 1650})));
-  assert.match(uncovered, /1600–1799/);
+  const uncovered = render([], checked.studyRows.map(r => ({...r, r: 1250})));
+  assert.match(uncovered, /1200–1399/);
   assert.match(uncovered, /Average accuracy/);
   assert.doesNotMatch(uncovered, /Weighted total/);
   const graphs = (matched: boolean, cohort = members) => renderToStaticMarkup(
     createElement(StudyMembers.Provider, { value:cohort },
       createElement(ScoreIndicators, {rows: checked.studyRows, summary: comparison.summary, matched})));
   const charts = graphs(true);
-  for (const label of ['Critical choices · 50%', 'Move quality · 35%', 'Consistency · 15%',
+  for (const label of ['Critical choices · 50%', 'Move quality · 35%', 'Games above average · 15%',
     'Move accuracy', 'Precision', 'Error rate', 'Average centipawn loss']) assert.ok(charts.includes(label));
-  assert.doesNotMatch(charts, /Difficult positions|Variation across games|Tempo variation/);
+  assert.doesNotMatch(charts, /Precision in difficult positions|Variation across games|Move time variation/);
   assert.doesNotMatch(graphs(false), /Percentile|Critical choices · 50%/);
   assert.match(graphs(true, []), /57 bundled study players/);
   assert.match(graphs(true, members.slice(0,49)), /Critical choices · 50%/);
@@ -224,8 +224,15 @@ test('steady low-quality play does not earn consistency credit and clocks have n
   assert.deepEqual(performance(rows.map(r => ({ ...r, tcv: 100 })), s), p);
 });
 
-test('anonymous reference covers four bands without identifiers, pooling or matching the exact same run', () => {
-  assert.equal(bundledPlayers.length, 221);
+test('anonymous reference covers six bands without identifiers, pooling or matching the exact same run', () => {
+  assert.equal(bundledPlayers.length, 321);
+  const keys = bundledPlayers.map(m => [m.band, m.critical, m.quality, m.consistency].join('/'));
+  assert.equal(new Set(keys).size, bundledPlayers.length);
+  for (const band of [3, 4, 5, 6, 7, 8]) {
+    const scale = calibrate(bundledPlayers, band);
+    assert.ok(scale.rank);
+    assert.equal(scale.fit + scale.test, band === 6 ? 71 : 50);
+  }
   const member = bundledPlayers.find(m => m.band === 3 && !m.holdout)!;
   assert.deepEqual(Object.keys(member).sort(), ['band','consistency','critical','holdout','quality']);
   const p = { ...member, id: 'example', n: 25, hits: 10, expected: 12 };
@@ -233,5 +240,5 @@ test('anonymous reference covers four bands without identifiers, pooling or matc
   assert.equal(excluded.fit, 39);
   assert.equal(excluded.rank, null);
   assert.ok(playerScale([], {...p, quality: p.quality + 0.1}).rank);
-  assert.equal(playerScale([], {...p, band: 4}).rank, null);
+  assert.equal(playerScale([], {...p, band: 2}).rank, null);
 });

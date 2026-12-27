@@ -62,14 +62,15 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
       <div>
         <p className="label mb-2">Player study</p>
         <h1 className="font-display text-4xl font-medium leading-tight sm:text-5xl">How unusual is a run of 30 games?</h1>
-        <p className="mt-4 max-w-[72ch] text-soft">A qualifying local study takes priority. Otherwise, the Overview uses the bundled study where available. The two groups are never combined.</p>
+        <p className="mt-4 max-w-[72ch] text-soft">The Overview compares each 30-game run with players in the same rating band. It uses your local study when it has enough players. Otherwise it uses the included study where available.</p>
         {bundledBands.length > 0 && <div className="mt-5">
           <h2 className="font-display text-xl">Included with Blundercheck · {bundledPlayers.length} players</h2>
-          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">{bundledBands.map(band => {
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">{bundledBands.map(band => {
             const scale = calibrate(bundledPlayers, band);
-            return <Stat key={band} label={ratingBand(band)} value={scale.fit + ' peers'}
-              sub={scale.test + ' held out' + (scale.rank ? ' · mean rank ' + scale.testMean.toFixed(1) : ' · rank unavailable')} />;
+            return <Stat key={band} label={ratingBand(band)} value={scale.fit + scale.test + ' players'}
+              sub={<>{scale.fit} for comparison<br />{scale.test} for testing<br />{scale.rank ? 'Mean test rank ' + scale.testMean.toFixed(1) : 'Rank unavailable'}</>} />;
           })}</div>
+          <p className="mt-4 max-w-[80ch] text-sm text-soft">We set aside every fifth player to test the ranking. Their average percentile should be near 50 over many tests. With so few test players, the average can vary widely.</p>
         </div>}
       </div>
       <Sheet className="border-ink p-5 sm:p-8">
@@ -106,11 +107,11 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
       </Sheet>
       <Sheet className="p-5 sm:p-8">
         <SectionHead title="Local calibration by rating" kicker="Experimental performance score">
-          Every fifth accepted player tests the score. A band needs at least {MIN_FIT} calibration players and {MIN_TEST} held out. A pilot collects data without assigning a percentile.
+          A band needs at least {MIN_FIT} players for comparison and {MIN_TEST} for testing. A pilot measures how long the study takes.
         </SectionHead>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[550px] text-right text-sm">
-            <thead><tr className="label border-b border-ink">{['Rating', 'Players', 'Calibration', 'Held out', 'Mean rank', 'In top 10%'].map(h =>
+            <thead><tr className="label border-b border-ink">{['Rating', 'Players', 'Comparison', 'Testing', 'Mean test rank', 'In top 10%'].map(h =>
               <th key={h} className="py-2 pr-2 font-normal first:text-left">{h}</th>)}</tr></thead>
             <tbody className="num">{counts.map((count, i) => {
               const scale = calibrate(study.members, i);
@@ -123,10 +124,11 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
             })}</tbody>
           </table>
         </div>
-        <p className="mt-4 max-w-[80ch] text-sm text-soft">The last two columns describe held-out players. With representative samples, their mean percentile should be near 50 and roughly one in ten should reach 90. Small groups can vary a lot. These checks cannot validate detection of assistance.</p>
+        <p className="mt-4 max-w-[80ch] text-sm text-soft">The last two columns describe the test players. With representative samples, their mean percentile should be near 50 and roughly one in ten should reach 90. Small groups can vary a lot. These checks cannot validate detection of assistance.</p>
         <p className="mt-3 max-w-[80ch] text-sm text-soft">We draw players from blitz arenas and their opponents, screening public account status and requiring 30 analysed games. This favours active players with frequent analysis. The same game may appear for both sides.</p>
         <div className="mt-5 flex flex-wrap items-center gap-4 text-sm">
           <Button variant="ghost" disabled={!study.members.length} onClick={() => download(study)}>Export anonymous results</Button>
+          <span className="text-soft">Includes all local bands in one file. The built-in study is excluded.</span>
           <a href="#check" className="underline">Check a player</a>
           <a href="#method" className="underline">How scoring works</a>
         </div>

@@ -84,21 +84,19 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
   );
 }
 
-export function ZRuler({ z }: { z: number | null }) {
-  const lo = -3;
-  const hi = 6;
+export function ZRuler({ z }: { z: number }) {
+  const lo = -4;
+  const hi = 4;
   const pos = (v: number) => `${((clamp(v, lo, hi) - lo) / (hi - lo)) * 100}%`;
   return (
     <div className="relative h-6" aria-hidden>
       <div className="absolute inset-x-0 top-1/2 h-px bg-rule-strong" />
       <div className="absolute top-1/2 h-2.5 -translate-y-1/2 bg-rule" style={{ left: pos(-2), right: `calc(100% - ${pos(2)})` }} />
       <div className="absolute top-1/2 h-3.5 w-px -translate-y-1/2 bg-soft" style={{ left: pos(0) }} />
-      {z != null && (
-        <div
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-sheet bg-ink"
-          style={{ left: pos(z) }}
-        />
-      )}
+      <div
+        className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-sheet bg-ink"
+        style={{ left: pos(z) }}
+      />
     </div>
   );
 }

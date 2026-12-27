@@ -17,6 +17,8 @@ export function MethodView() {
         <p>Run check selects 30 qualifying rated blitz games analysed by Lichess. Analysis options can also include the latest 20 to 50 games and use Stockfish 19 lite for missing evaluations. Standard games need at least 36 half-moves and the player needs ten evaluated moves after move 8.</p>
         <p>Each move’s change in estimated win probability gives a move accuracy. We average those values within each game, then average games equally. This can differ from the accuracy shown on Lichess. Errors cost at least 10 win-probability points. A precise move loses under two points in a position with a starting chance strictly between 15% and 85%.</p>
         <p>With ten usable games, we compare performance with players at similar ratings. The markers account for rating at each game and for repeated games by the same player. The account overview uses the sample’s mean rating. A positive marker means higher precision, fewer errors, or less variation. Several measures overlap, so they are shown separately.</p>
+        <p>Variation across games measures the spread of one player’s game accuracy. The ± figure is one standard deviation in percentage points. We estimate the spread for a typical player by removing the variation between players in the rating band. The chart compares rating-adjusted spreads and accounts for the number of games.</p>
+        <p>Move time variation measures how evenly someone plays within a game. We divide the standard deviation of move times by their mean for each game, then average those ratios. Players can have similar ratios even if one plays much faster.</p>
         <p>To estimate difficulty we group undecided positions into three tiers using seven features, including the number of legal moves and available captures and checks. The hardest tier requires at least 20 observations for comparison. Several moves can preserve the same evaluation.</p>
       </Sheet>
 
@@ -31,7 +33,7 @@ export function MethodView() {
         </ol>
         <h3 className="font-display text-xl">What would a peer have played?</h3>
         <p>For each critical decision, a logistic model estimates how often a player of that game’s rating would choose the top move. It uses the gap, the leading evaluation, the stage of the game, the number of legal moves and whether the player is in check. It also considers whether the top move gives check, makes a capture or captures the piece that just moved. The player’s actual choice never enters the prediction.</p>
-        <p>Positions groups these choices by the predicted share of peers who find them. “Most unexpected” shows only best moves the player found, starting with the lowest predicted share. The display order and groups have no effect on the score.</p>
+        <p>The Positions tab groups these choices by the predicted share of peers who find them. “Most unexpected” shows only best moves the player found, starting with the lowest predicted share. The display order and groups have no effect on the score.</p>
         <p>We add those chances to get the expected count. For example, 60% and 90% together imply 1.5 expected matches in two positions. We divide by the number of decisions for the expected rate. The difference is the player’s actual rate minus that expected rate.</p>
         <p>We require a completed review with at least {MIN_CRITICAL} supported critical decisions from {MIN_GAMES} games. Only ratings {MIN_RATING}–{MAX_RATING} in bands with at least 50 critical decisions and 20 players qualify. We also recalculate the difference after dropping each game in turn to show how much a single game matters. That range measures sensitivity only.</p>
         <p>The critical Z score is the number of matches above expectation divided by the square root of the sum of p × (1 − p), where p is each predicted chance. A Poisson-binomial calculation gives the chance of at least as many matches under independent choices. Related moves, repeated games by one player and errors in the model can make this estimate misleading.</p>
@@ -45,7 +47,7 @@ export function MethodView() {
         <ul className="list-disc space-y-2 pl-5">
           <li>Critical choices (50%) use the critical Z score recalculated across the 30 matched games.</li>
           <li>Move quality (35%) averages rating-adjusted accuracy, precision when available, and the negatives of error rate and centipawn loss. We standardise each measure against the fixed game reference and give each game equal weight.</li>
-          <li>Consistency (15%) counts the share of games with above-average quality. Steady weak play earns no extra credit. Timing has no weight.</li>
+          <li>Games above average (15%) measures how often move quality exceeded the peer average. The spread of game accuracy and move timing have no weight.</li>
         </ul>
         <p>We standardise the three measures against calibration players in the same band and rank the weighted sum against their sums. A score of 90 means the combined value outranks about 90% of those players. Ties count half. The weights are experimental and the measures can still overlap.</p>
         <p>The Overview describes a rank from 90 to below 95 as above typical performance, and 95 or higher as unusually strong. These experimental cutoffs have no measured accuracy for detecting assistance.</p>

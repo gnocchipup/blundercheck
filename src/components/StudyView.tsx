@@ -116,15 +116,15 @@ export function StudyView({
         <Stat label="Games scanned" value={fmtInt(meta.scannedGames)} sub={`Start of the ${meta.month} Lichess database dump`} />
         <Stat label="Rated blitz among them" value={fmtInt(meta.blitzGames)} />
         <Stat label="With server evaluations" value={fmtInt(meta.evaluatedBlitzGames)} sub={`${fmtInt(meta.playerGamesTotal)} player-games measured`} />
-        <Stat label="Shipped in this page" value={fmtInt(meta.playerGamesKept)} sub={own.rows ? `plus ${fmtInt(own.rows)} from your own runs` : 'Up to 1,000 player-games per rating band'} />
+        <Stat label="Included in the app" value={fmtInt(meta.playerGamesKept)} sub={own.rows ? `plus ${fmtInt(own.rows)} from your own runs` : 'Up to 1,000 player-games per rating band'} />
       </div>
 
       <Sheet className="p-5 sm:p-8">
         <SectionHead title="Accuracy by rating">
           {lowBand && highBand && (
             <>
-              The headline finding: accuracy barely climbs with rating, from {lowBand.acc.mean.toFixed(0)}% on average at the bottom to {highBand.acc.mean.toFixed(0)}% at the top, while single
-              games swing far more than that. One brilliant game says almost nothing about a player.
+              Average accuracy ranges from {lowBand.acc.mean.toFixed(0)}% in the lowest rating band to {highBand.acc.mean.toFixed(0)}% in the highest.
+              The shaded bars show how much individual games vary within each band.
             </>
           )}
         </SectionHead>
@@ -133,7 +133,7 @@ export function StudyView({
           <table className="w-full min-w-[620px] border-collapse text-left text-[0.875rem]">
             <thead>
               <tr className="border-b border-ink">
-                {['Rating', 'Player-games', 'Accuracy', 'Usual swing', 'Top 10% above', 'Avg. loss', 'Errors', 'Tempo'].map((h, i) => (
+                {['Rating', 'Player-games', 'Accuracy', 'Accuracy spread', 'Top 10% cutoff', 'Avg. loss', 'Errors', 'Time variation'].map((h, i) => (
                   <th key={h} scope="col" className={`label py-2 pr-3 font-normal ${i > 0 ? 'text-right' : ''}`}>
                     {h}
                   </th>
@@ -168,16 +168,13 @@ export function StudyView({
         </div>
         <div className="mt-6 grid gap-x-8 gap-y-4 text-[0.925rem] md:grid-cols-3">
           <p>
-            <strong className="font-semibold">Games vary more than players do.</strong> Only about {fmtPct(base.icc.acc)} of the spread in accuracy is down to who is playing. The rest is the game: the
-            opening, the opponent, the clock. A larger sample helps smooth out this variation.
+            <strong className="font-semibold">Accuracy spread</strong> measures how much accuracy varies across all games in the band. The ± figure is one standard deviation in percentage points.
           </p>
           <p>
-            <strong className="font-semibold">Stronger players are less even on the clock.</strong> Tempo variation rises with rating. Good players bang out the obvious and sink time into the critical
-            move, so a flat tempo at a high rating stands out.
+            <strong className="font-semibold">Time variation</strong> compares quick and slow moves within a game. A higher value means a less even pace. Different blitz time controls can affect it.
           </p>
           <p>
-            <strong className="font-semibold">Everyone blunders in blitz.</strong> Even in the top band, about one move in {highBand ? Math.round(1 / highBand.err.mean) : 12} gives away a real share of the position. An account that never does is
-            rare.
+            <strong className="font-semibold">Errors</strong> cost at least 10 percentage points of winning chances. Even in the highest band, about one move in {highBand ? Math.round(1 / highBand.err.mean) : 12} meets that threshold.
           </p>
         </div>
       </Sheet>
