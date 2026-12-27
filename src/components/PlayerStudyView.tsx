@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BAND_CENTERS } from '../lib/baseline';
+import { bundledBands, bundledPlayers } from '../lib/playerReference';
 import { isAbort } from '../lib/lichess';
 import { calibrate, MIN_FIT, MIN_TEST, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
 import { remaining, runPlayerStudy, savePlayers, studyCounts, studyVersion, type PlayerStudy } from '../lib/playerStudy';
@@ -59,11 +60,22 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
   return (
     <div className="space-y-8">
       <div>
-        <p className="label mb-2">Player study · local to this browser</p>
+        <p className="label mb-2">Player study</p>
         <h1 className="font-display text-4xl font-medium leading-tight sm:text-5xl">How unusual is a run of 30 games?</h1>
-        <p className="mt-4 max-w-[72ch] text-soft">Build a reference of players with complete critical-position reviews. Start with one player in a band to measure the time on this device. A full study covers 900 accounts and 27,000 player-games.</p>
+        <p className="mt-4 max-w-[72ch] text-soft">A qualifying local study takes priority. Otherwise, the Overview uses the bundled study where available. The two groups are never combined.</p>
+        {bundledBands.length > 0 && <div className="mt-5">
+          <h2 className="font-display text-xl">Included with Blundercheck · {bundledPlayers.length} players</h2>
+          <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">{bundledBands.map(band => {
+            const scale = calibrate(bundledPlayers, band);
+            return <Stat key={band} label={ratingBand(band)} value={scale.fit + ' peers'}
+              sub={scale.test + ' held out' + (scale.rank ? ' · mean rank ' + scale.testMean.toFixed(1) : ' · rank unavailable')} />;
+          })}</div>
+        </div>}
       </div>
       <Sheet className="border-ink p-5 sm:p-8">
+        <SectionHead title="Build a local study" kicker="Optional · this browser only">
+          Start with one player to estimate the time on this device. A full study covers 900 accounts and 27,000 player-games.
+        </SectionHead>
         <div className="flex flex-wrap items-end gap-5">
           <label className="label">Rating band
             <select className="num mt-1.5 block min-h-10 border border-rule-strong bg-sheet px-3 text-sm text-ink" value={focus}
@@ -93,7 +105,7 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
         </div>
       </Sheet>
       <Sheet className="p-5 sm:p-8">
-        <SectionHead title="Calibration by rating" kicker="Experimental performance score">
+        <SectionHead title="Local calibration by rating" kicker="Experimental performance score">
           Every fifth accepted player tests the score. A band needs at least {MIN_FIT} calibration players and {MIN_TEST} held out. A pilot collects data without assigning a percentile.
         </SectionHead>
         <div className="overflow-x-auto">

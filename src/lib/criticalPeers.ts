@@ -65,6 +65,36 @@ export function summarize(decisions: Decision[]) {
   };
 }
 
+// Display only. Grouping does not change the score or which positions qualify.
+export function matchGroups(probabilities: ReadonlyMap<Review, number>) {
+  const groups = [
+    { name: 'Less common', range: 'Under 50%', n: 0, hits: 0, expected: 0 },
+    { name: 'Challenging', range: '50% to under 70%', n: 0, hits: 0, expected: 0 },
+    { name: 'Common', range: '70% or more', n: 0, hits: 0, expected: 0 },
+  ];
+  for (const [review, p] of probabilities) {
+    const group = groups[p < 0.5 ? 0 : p < 0.7 ? 1 : 2];
+    group.n++;
+    group.hits += +(review.rank === 1);
+    group.expected += p;
+  }
+  return groups;
+}
+
+export type PositionOrder = 'unexpected' | 'gap' | 'time';
+
+export function orderPositions(reviews: Review[], order: PositionOrder, dates: ReadonlyMap<string, number>,
+  probabilities?: ReadonlyMap<Review, number>) {
+  const chronological = (a: Review, b: Review) =>
+    (dates.get(a.candidate.game) ?? 0) - (dates.get(b.candidate.game) ?? 0) ||
+    a.candidate.game.localeCompare(b.candidate.game) || a.candidate.ply - b.candidate.ply;
+  if (order === 'unexpected' && probabilities) {
+    return reviews.filter(r => r.rank === 1 && probabilities.has(r))
+      .sort((a,b) => probabilities.get(a)! - probabilities.get(b)! || chronological(a,b));
+  }
+  return [...reviews].sort(order === 'time' ? chronological : (a,b) => b.gap - a.gap || chronological(a,b));
+}
+
 export function compareCritical(reviews: Review[], nodes: number, complete: boolean, bot: boolean) {
   if (bot || !complete || nodes !== PEER_NODES || !compatible) return null;
   const probabilities = new Map<Review,number>();

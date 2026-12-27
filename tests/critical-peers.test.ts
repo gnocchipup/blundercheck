@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import games from './games.json';
 import reference from '../src/data/critical-reference.json';
 import { describe, eligiblePositions, type Review } from '../src/lib/critical';
-import { compareCritical, expectedMatch, summarize, upperTail } from '../src/lib/criticalPeers';
+import { matchGroups, orderPositions, compareCritical, expectedMatch, summarize, upperTail } from '../src/lib/criticalPeers';
 import { criticalFeatures, PEER_NODES } from '../src/lib/criticalFeatures';
 import type { Game } from '../src/lib/features';
 
@@ -77,4 +77,20 @@ test('bundled reference has sufficient observations and a distinct holdout',()=>
   assert.equal(reference.holdout.critical,reference.validation.n);
   assert.equal(reference.bands.reduce((sum,b)=>sum+b.critical,0), reference.training.critical);
   assert.ok(reference.validation.brier < reference.validation.ratingOnlyBrier);
+});
+
+test('peer groups include misses, unexpected order includes only supported hits, and time uses game dates', () => {
+  const a = choice(1500, true, 'a', 400);
+  const b = choice(1500, true, 'b', 190);
+  const missed = choice(1500, false, 'c', 250);
+  const other = choice(2700, true, 'd', 300);
+  const data = [a, b, missed, other];
+  const dates = new Map([['a', 4], ['b', 3], ['c', 2], ['d', 1]]);
+  const probabilities = new Map([[a, .7], [b, .49], [missed, .5]]);
+  assert.deepEqual(matchGroups(probabilities).map(g => [g.n, g.hits, g.expected]),
+    [[1, 1, .49], [1, 0, .5], [1, 1, .7]]);
+  assert.deepEqual(orderPositions(data, 'unexpected', dates, probabilities), [b, a]);
+  assert.deepEqual(orderPositions(data, 'time', dates), [other, missed, b, a]);
+  assert.deepEqual(orderPositions(data, 'gap', dates), [a, other, missed, b]);
+  assert.deepEqual(data, [a, b, missed, other]);
 });

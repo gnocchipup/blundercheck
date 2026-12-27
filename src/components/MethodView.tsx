@@ -31,6 +31,7 @@ export function MethodView() {
         </ol>
         <h3 className="font-display text-xl">What would a peer have played?</h3>
         <p>For each critical decision, a logistic model estimates how often a player of that game’s rating would choose the top move. It uses the gap, the leading evaluation, the stage of the game, the number of legal moves and whether the player is in check. It also considers whether the top move gives check, makes a capture or captures the piece that just moved. The player’s actual choice never enters the prediction.</p>
+        <p>Positions groups these choices by the predicted share of peers who find them. “Most unexpected” shows only best moves the player found, starting with the lowest predicted share. The display order and groups have no effect on the score.</p>
         <p>We add those chances to get the expected count. For example, 60% and 90% together imply 1.5 expected matches in two positions. We divide by the number of decisions for the expected rate. The difference is the player’s actual rate minus that expected rate.</p>
         <p>We require a completed review with at least {MIN_CRITICAL} supported critical decisions from {MIN_GAMES} games. Only ratings {MIN_RATING}–{MAX_RATING} in bands with at least 50 critical decisions and 20 players qualify. We also recalculate the difference after dropping each game in turn to show how much a single game matters. That range measures sensitivity only.</p>
         <p>The critical Z score is the number of matches above expectation divided by the square root of the sum of p × (1 − p), where p is each predicted chance. A Poisson-binomial calculation gives the chance of at least as many matches under independent choices. Related moves, repeated games by one player and errors in the model can make this estimate misleading.</p>
@@ -38,8 +39,8 @@ export function MethodView() {
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">
-        <h2 className="font-display text-2xl font-medium">How the score and suspicion level work</h2>
-        <p>The bundled model supplies “Expected for peers” for each review. Your local study supplies the mean, spread and percentile of each component and the rank of the weighted total. The Score tab shows this calculation automatically after the full review.</p>
+        <h2 className="font-display text-2xl font-medium">How the performance rank works</h2>
+        <p>The bundled model supplies “Expected for peers” for each review. The Overview compares the weighted total with a local player study when it qualifies. Otherwise it uses the bundled player study if that rating band is covered. The two studies never overlap in a calculation.</p>
         <p>We use the first 30 qualifying games from the last 50 rated blitz games analysed by Lichess, with the player rated 800–2599 and no registered bots. Each account belongs to the band of its mean game rating. These games may differ from a regular check that includes local evaluations.</p>
         <ul className="list-disc space-y-2 pl-5">
           <li>Critical choices (50%) use the critical Z score recalculated across the 30 matched games.</li>
@@ -47,8 +48,8 @@ export function MethodView() {
           <li>Consistency (15%) counts the share of games with above-average quality. Steady weak play earns no extra credit. Timing has no weight.</li>
         </ul>
         <p>We standardise the three measures against calibration players in the same band and rank the weighted sum against their sums. A score of 90 means the combined value outranks about 90% of those players. Ties count half. The weights are experimental and the measures can still overlap.</p>
-        <p>The suspicion level is a prompt for review. Low means a rank below 90, Elevated starts at 90 and High starts at 95. These provisional cutoffs describe unusual performance. They have no measured accuracy for detecting assistance.</p>
-        <p>The <a href="#players" className="underline">player study</a> reserves every fifth account per band to check the rankings. We exclude the checked account and require at least 40 remaining calibration players and 10 held out. With 40 calibration players, each one represents 2.5 percentile points. A high rank alone cannot show why someone performed well.</p>
+        <p>The Overview describes a rank from 90 to below 95 as above typical performance, and 95 or higher as unusually strong. These experimental cutoffs have no measured accuracy for detecting assistance.</p>
+        <p>The <a href="#players" className="underline">player study</a> reserves every fifth account per band to check the rankings. We exclude the checked account by name locally. Anonymous bundled results omit names, so we exclude identical sets of score components. The same account with different games could still be included. We require at least 40 remaining calibration players and 10 held out. With 40 calibration players, each one represents 2.5 percentile points. A high rank alone cannot show why someone performed well.</p>
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">

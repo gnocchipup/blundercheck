@@ -14,8 +14,8 @@ export const weights = { critical: 0.50, quality: 0.35, consistency: 0.15 };
 // probability is never converted into odds of assistance.
 export const ELEVATED = 90;
 export const HIGH = 95;
-export function suspicionLevel(rank: number) {
-  return rank >= HIGH ? 'High' : rank >= ELEVATED ? 'Elevated' : 'Low';
+export function performanceLevel(rank: number) {
+  return rank >= HIGH ? 'Unusually strong performance' : rank >= ELEVATED ? 'Above typical performance' : 'Performance among peers';
 }
 const keys = Object.keys(weights) as (keyof typeof weights)[];
 
@@ -74,6 +74,8 @@ export interface Performance {
   expected: number;
 }
 export type Member = Performance & { holdout: boolean };
+type Measures = Pick<Performance, keyof typeof weights>;
+export type ReferencePlayer = Measures & { band: number; holdout: boolean; id?: string };
 
 export function performance(rows: Row[], s: ReturnType<typeof summarize>): Performance | null {
   if (!s || rows.length !== STUDY_GAMES || rows.some(r => r.p !== rows[0].p || !inRange(r.r)) ||
@@ -88,8 +90,8 @@ export function performance(rows: Row[], s: ReturnType<typeof summarize>): Perfo
 }
 
 // Equal weight per account. Only the calibration players set the scales and ranks.
-export function calibrate(members: Member[], band: number, exclude?: string) {
-  const group = members.filter(m => m.band === band && m.id !== exclude);
+export function calibrate(members: ReferencePlayer[], band: number, exclude?: string) {
+  const group = members.filter(m => m.band === band && (exclude == null || m.id !== exclude));
   const fit = group.filter(m => !m.holdout);
   const test = group.filter(m => m.holdout);
   const counts = { fit: fit.length, test: test.length };
@@ -99,9 +101,9 @@ export function calibrate(members: Member[], band: number, exclude?: string) {
     return { key, center: mean(sample), spread: sd(sample), sample };
   });
   if (scales.some(s => !(s.spread > 0))) return { ...counts, rank: null };
-  const contribution = (p: Performance, s: typeof scales[number]) =>
+  const contribution = (p: Measures, s: typeof scales[number]) =>
     weights[s.key] * (p[s.key] - s.center) / s.spread;
-  const composite = (p: Performance) => scales.reduce((sum, s) => sum + contribution(p, s), 0);
+  const composite = (p: Measures) => scales.reduce((sum, s) => sum + contribution(p, s), 0);
   const breakdown = (p: Performance) => ({
     total: composite(p),
     components: scales.map(s => ({
@@ -112,14 +114,14 @@ export function calibrate(members: Member[], band: number, exclude?: string) {
     })),
   });
   const values = fit.map(composite);
-  const compare = (p: Performance) => {
+  const compare = (p: Measures) => {
     const value = composite(p);
     const above = values.filter(v => v > value).length;
     const tied = values.filter(v => v === value).length;
     const score = 100 * (values.length - above - tied / 2) / values.length;
-    return { score, level: suspicionLevel(score), above, tied };
+    return { score, level: performanceLevel(score), above, tied };
   };
-  const rank = (p: Performance) => compare(p).score;
+  const rank = (p: Measures) => compare(p).score;
   const ranks = test.map(rank);
   return { ...counts, rank, compare, breakdown, testMean: mean(ranks), topDecile: ranks.filter(r => r >= ELEVATED).length };
 }

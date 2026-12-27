@@ -3,9 +3,11 @@ import { Chess, type Square } from 'chess.js';
 import { GAP_POINTS, reviewPositions, type Candidate, type Review } from '../lib/critical';
 import { isAbort } from '../lib/lichess';
 import { cn } from '../utils/cn';
-import { Button, ExtLink, fmtPct, Notice, Sheet, Stat } from './ui';
+import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
 import { PEER_NODES } from '../lib/criticalFeatures';
 import { CriticalComparison } from './CriticalComparison';
+import { orderPositions, type PositionOrder } from '../lib/criticalPeers';
+import type { Row } from '../lib/features';
 import type { PositionSet } from '../lib/check';
 
 const glyphs = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -68,13 +70,14 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
   );
 }
 
-export function CriticalPanel({ data, effort }: { data: PositionSet; effort: number }) {
+export function CriticalPanel({ data, effort, rows }: { data: PositionSet; effort: number; rows: Row[] }) {
   const [deep, setDeep] = useState(false);
   const [extra, setExtra] = useState<Review[]>([]);
   const [done, setDone] = useState(0);
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState('');
   const [all, setAll] = useState(false);
+  const [order, setOrder] = useState<PositionOrder>('gap');
   const [index, setIndex] = useState(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
@@ -89,6 +92,7 @@ export function CriticalPanel({ data, effort }: { data: PositionSet; effort: num
       await reviewPositions(data.positions, effort, ctl.signal, (n, values) => {
         if (!ctl.signal.aborted) { setDone(n); setExtra(values); }
       }, extra);
+      setIndex(0);
       setDeep(true);
     } catch (e) {
       setMessage(isAbort(e) ? 'Deeper search stopped. Completed searches are cached when possible.' : 'Stockfish could not finish the deeper review.');
@@ -97,7 +101,10 @@ export function CriticalPanel({ data, effort }: { data: PositionSet; effort: num
 
   const reviews = deep ? extra : data.reviews;
   const critical = reviews.filter(r => r.critical);
-  const visible = [...(all || !critical.length ? reviews : critical)].sort((a, b) => b.gap - a.gap || a.candidate.game.localeCompare(b.candidate.game) || a.candidate.ply - b.candidate.ply);
+  const canRank = !deep && !!data.peers?.summary?.hits;
+  const sort = !canRank && order === 'unexpected' ? 'gap' : order;
+  const dates = new Map(rows.map(r => [r.g, r.t ?? 0]));
+  const visible = orderPositions(all || !critical.length ? reviews : critical, sort, dates, data.peers?.probabilities);
   const item = visible[index];
   return <Sheet className="p-5 sm:p-7">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -126,9 +133,16 @@ export function CriticalPanel({ data, effort }: { data: PositionSet; effort: num
     </div>
     {!deep && data.peers && <CriticalComparison result={data.peers} />}
     {!item ? <p className="mt-4">No reviewed positions available.</p> : <>
+      <div className="mt-5">
+        <Segmented<PositionOrder> legend="Sort positions" value={sort} onChange={v => { setOrder(v); setIndex(0); }}
+          options={[{ value: 'gap', label: 'Largest gap' },
+            ...(canRank ? [{ value: 'unexpected' as const, label: 'Most unexpected' }] : []),
+            { value: 'time', label: 'Chronological' }]} />
+      </div>
       <div className="my-5 flex flex-wrap items-center justify-between gap-2 border-y border-rule py-3">
+        {sort === 'unexpected' ? <p className="max-w-[60ch] text-sm">Only best moves the player found, starting with the ones peers were least likely to find.</p> :
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-ink" checked={all || !critical.length} disabled={!critical.length}
-          onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include recaptures and smaller gaps</label>
+          onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include recaptures and smaller gaps</label>}
         <div className="flex items-center gap-3">
           <Button variant="ghost" className="px-3" disabled={!index} onClick={() => setIndex(index - 1)}>Previous</Button>
           <span className="num text-sm">{index + 1} / {visible.length}</span>

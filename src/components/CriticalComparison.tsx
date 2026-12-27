@@ -1,5 +1,5 @@
 import { MAX_RATING, MIN_RATING } from '../lib/criticalFeatures';
-import { MIN_CRITICAL, MIN_GAMES, type compareCritical } from '../lib/criticalPeers';
+import { matchGroups, MIN_CRITICAL, MIN_GAMES, type compareCritical } from '../lib/criticalPeers';
 import { fmtPct, Notice } from './ui';
 
 type PeerResult = NonNullable<ReturnType<typeof compareCritical>>;
@@ -31,7 +31,7 @@ export function CriticalComparison({ result }: { result: PeerResult }) {
             </div>
             <div className="h-2.5 bg-rule" aria-hidden><div className={'h-full ' + r.color} style={{ width: r.rate * 100 + '%' }} /></div>
           </div>)}
-          <p className="text-sm text-soft">The bundled model estimates each move from the rating in that game, the engine gap and the position. Your local player study supplies the comparison for the adjusted Z and the score.</p>
+          <p className="text-sm text-soft">The model uses the player’s rating in each game and the position before each move.</p>
         </div>
         <div>
           <p className="num text-3xl tracking-tight">{signed(s.difference)} <span className="text-base">percentage points</span></p>
@@ -40,13 +40,20 @@ export function CriticalComparison({ result }: { result: PeerResult }) {
           {s.n < 30 && <p className="mt-1 text-sm text-soft">Small sample. One move changes the rate by {(100 / s.n).toFixed(1)} points.</p>}
         </div>
       </div>
-      <div className="mt-4 border-t border-rule pt-3 text-sm">
-        <p className="label mb-1">How unusual was this result? · preliminary estimate</p>
+      <div className="mt-4 grid gap-3 border-t border-rule pt-3 sm:grid-cols-3">
+        {matchGroups(result.probabilities).map(g => <div key={g.name}>
+          <p className="font-semibold">{g.name}</p>
+          <p className="text-xs text-soft">{g.range} of peers expected to find it</p>
+          <p className="mt-1 text-sm">{g.n ? <><strong className="num">{g.hits} / {g.n}</strong> found · {g.expected.toFixed(1)} expected</> : 'No positions'}</p>
+        </div>)}
+      </div>
+      <details className="mt-4 border-t border-rule pt-3 text-sm">
+        <summary className="mb-1 cursor-pointer font-semibold">Statistical details</summary>
         <p>Critical Z <strong className="num">{s.z > 0 ? '+' : ''}{s.z.toFixed(2)}</strong>. If choices were independent, the model gives a
           <strong className="num"> {s.tail < 0.0001 ? '<0.01%' : fmtPct(s.tail,2)} </strong>
           chance of finding at least {s.hits} of these {s.n} moves.</p>
         <p className="mt-1 text-soft">Decisions in a game and across a player’s games can be related. This can make a run look rarer than it is. This estimate cannot tell you whether someone used assistance.</p>
-      </div>
+      </details>
       {limits}
     </div>
   );

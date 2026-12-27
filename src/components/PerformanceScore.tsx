@@ -1,8 +1,10 @@
 import { createContext, useContext } from 'react';
-import { calibrate, ELEVATED, HIGH, MIN_FIT, MIN_TEST, performance, ratingBand, STUDY_GAMES, weights, type Member } from '../lib/performance';
+import { ELEVATED, MIN_FIT, MIN_TEST, performance, ratingBand, STUDY_GAMES, weights, type Member } from '../lib/performance';
+import { playerScale } from '../lib/playerReference';
 import type { Row } from '../lib/features';
 import { MIN_CRITICAL, MIN_GAMES, type summarize } from '../lib/criticalPeers';
-import { fmtPct, Notice, Sheet, Stat } from './ui';
+import type { Comparison } from '../lib/baseline';
+import { Button, fmtPct, Notice, Sheet } from './ui';
 
 export const StudyMembers = createContext<Member[]>([]);
 
@@ -17,56 +19,92 @@ export const measures = {
 };
 export const measure = (key: keyof typeof weights, v: number) => key === 'consistency' ? fmtPct(v, 1) : signed(v);
 
-export function PerformanceScore({ rows, summary }: { rows: Row[]; summary: ReturnType<typeof summarize> }) {
-  const members = useContext(StudyMembers);
-  if (rows.length !== STUDY_GAMES) return <Notice title="Suspicion level unavailable">
-    Found {rows.length} qualifying games in this account’s latest Lichess analyses. A matched score requires {STUDY_GAMES}.
-  </Notice>;
-  const p = performance(rows, summary);
-  if (!p) return <Notice title="Suspicion level unavailable">The {STUDY_GAMES} matched games need a complete review with at least {MIN_CRITICAL} supported critical moves across {MIN_GAMES} games.</Notice>;
-  const scale = calibrate(members, p.band, p.id);
-  const band = ratingBand(p.band);
-  if (!scale.rank) return <Sheet className="p-5 sm:p-7">
-    <Notice title={'Suspicion level pending · ' + band}>
-      The <a className="underline" href="#players">player study</a> has {scale.fit} of {MIN_FIT} calibration players and {scale.test} of {MIN_TEST} held out, excluding this account.
-      Each measure needs some variation before it can be ranked.
-    </Notice>
-    <div className="mt-5 grid gap-4 sm:grid-cols-3">
-      <Stat label="Critical Z" value={signed(p.critical)} sub={p.hits + ' top moves vs ' + p.expected.toFixed(1) + ' expected'} />
-      <Stat label="Move quality" value={signed(p.quality)} sub="Average rating-adjusted quality" />
-      <Stat label="Consistency" value={fmtPct(p.consistency, 1)} sub="Games above peer-average quality" />
-    </div>
-  </Sheet>;
+type Summary = ReturnType<typeof summarize>;
+type Scale = Exclude<ReturnType<typeof playerScale>, { rank: null }>;
 
+function finding(s: NonNullable<Summary>) {
+  const extra = s.hits - s.expected;
+  const count = Math.round(Math.abs(extra));
+  if (count < 2) return 'The player found about as many top moves as expected for their rating.';
+  return 'The player found about ' + count + (extra > 0 ? ' more' : ' fewer') + ' top moves than expected for their rating.';
+}
+
+export function PerformanceScore({ rows, summary, comparison, matched, matchedCount, onReview }: {
+  rows: Row[]; summary: Summary; comparison: Comparison | null; matched: boolean;
+  matchedCount: number | null; onReview?: () => void;
+}) {
+  const members = useContext(StudyMembers);
+  if (!rows.length) return <Notice title="No qualifying games">
+    This selection needs rated blitz games with at least 10 evaluated moves after move 8.
+    {matched && ' Try including recent games in Analysis options.'}
+  </Notice>;
+
+  const p = matched ? performance(rows, summary) : null;
+  const scale = p && playerScale(members, p);
+  const rank = p && scale?.rank ? scale.compare(p) : null;
+  const accuracy = comparison?.signals.find(s => s.key === 'acc')?.peer;
+  const hard = comparison?.hard;
+  const above = p && Math.round(p.consistency * rows.length);
+  const metrics = [
+    ...(summary ? [['Best moves in critical positions', summary.hits + ' / ' + summary.n, summary.expected.toFixed(1) + ' / ' + summary.n]] : []),
+    ...(comparison && accuracy != null ? [['Average accuracy', comparison.accMean.toFixed(1) + '%', accuracy.toFixed(1) + '%']] : []),
+    ...(hard ? [['Precision in difficult positions', fmtPct(hard.rate, 1), fmtPct(hard.peer, 1)]] : []),
+  ];
+  return <Sheet className="border-ink">
+    <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1fr_1.1fr] lg:gap-10">
+      <div>
+        <p className="label">{rows.length} {matched ? 'qualifying' : 'recent'} {rows.length === 1 ? 'game' : 'games'}{p && ' · Rating ' + ratingBand(p.band)}</p>
+        <h2 className="mt-2 font-display text-3xl font-medium leading-tight">{rank?.level ??
+          (summary ? summary.hits + ' of ' + summary.n + ' critical moves found' : 'Game review')}</h2>
+        {scale && rank && <p className="mt-2">This run ranked above <strong>{scale.fit - rank.above - rank.tied} of {scale.fit}</strong> players in the {scale.source} study{rank.tied ? ' and tied with ' + rank.tied : ''}.</p>}
+        {summary && <div className="mt-4 border-l-4 border-felt pl-4">
+          <p>{finding(summary)}</p>
+          {summary.low < 0 && summary.high > 0 && <p className="mt-1 text-sm text-soft">Leaving out one game can change which side of the estimate the player falls on.</p>}
+          {above != null && <p className="mt-1 text-sm text-soft">Move quality was above the peer average in {above} of {rows.length} games.</p>}
+        </div>}
+        {!summary && <p className="mt-3 text-soft">Comparing critical moves needs a complete review with at least {MIN_CRITICAL} supported decisions across {MIN_GAMES} games.</p>}
+        {onReview && <Button className="mt-5" onClick={onReview}>Review positions →</Button>}
+      </div>
+      <div className="min-w-0">
+        {metrics.length > 0 && <table className="w-full text-left text-sm sm:text-base">
+          <thead className="label"><tr><th scope="col" className="pb-3 font-normal">Measure</th>
+            {['Player', 'Expected'].map(label => <th key={label} scope="col" className="pb-3 pl-2 text-right font-normal">{label}</th>)}
+          </tr></thead>
+          <tbody>{metrics.map(([name, actual, expected]) => <tr key={name} className="border-t border-rule">
+            <th scope="row" className="py-3 pr-1 font-normal">{name}</th>
+            <td className="num pl-2 text-right text-xs font-medium whitespace-nowrap sm:text-sm">{actual}</td>
+            <td className="num pl-2 text-right text-xs whitespace-nowrap text-soft sm:text-sm">{expected}</td>
+          </tr>)}</tbody>
+        </table>}
+        {!comparison && rows.length < 10 && <p className="text-sm text-soft">Accuracy comparisons need at least 10 usable games.</p>}
+        {summary && <p className="mt-2 text-sm text-soft">A critical position has one clear best move. The model estimates how often players of similar strength would find it.</p>}
+        {hard && <p className="mt-2 text-sm text-soft">Precision counts moves that lost less than two percentage points of winning chances.</p>}
+      </div>
+    </div>
+    <div className="border-t border-rule bg-paper px-5 py-4 text-sm sm:px-7">
+      <p>{rank && 'The rank is experimental. '}These games alone cannot tell us whether a player used outside help.</p>
+      {!rank && <p className="mt-1 text-soft">{matchedCount == null ? 'The qualifying games could not be loaded for a rank.' :
+        matchedCount < STUDY_GAMES ? 'A performance rank needs ' + STUDY_GAMES + ' qualifying games. Found ' + matchedCount + '.' :
+        scale && p ? <>There aren’t enough comparable results to rank this run in the {ratingBand(p.band)} band. <a className="underline" href="#players">View player study</a></> :
+        'A performance rank needs a complete critical move comparison.'}</p>}
+      {p && scale && !rank && <details className="mt-2 text-soft">
+        <summary className="cursor-pointer font-semibold">What’s needed for a rank?</summary>
+        <p className="mt-1">The {scale.source} study has {scale.fit} of {MIN_FIT} comparison players and {scale.test} of {MIN_TEST} test players after exclusions. Each measure also needs some variation.</p>
+      </details>}
+    </div>
+    {p && scale?.rank && <Breakdown p={p} scale={scale} />}
+  </Sheet>;
+}
+
+function Breakdown({ p, scale }: { p: NonNullable<ReturnType<typeof performance>>; scale: Scale }) {
   const result = scale.compare(p);
   const { total, components } = scale.breakdown(p);
   const critical = components.find(c => c.key === 'critical')!;
   const below = scale.fit - result.above - result.tied;
-  return <Sheet className="border-ink">
-    <div className="grid items-center gap-5 p-5 sm:p-7 md:grid-cols-[2fr_3fr]">
-      <div>
-        <p className="label">Suspicion level · experimental</p>
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-4">
-          <p className="num text-5xl font-medium tracking-tight">{result.score.toFixed(1)}<span className="text-xl text-soft"> / 100</span></p>
-          <h2 className={'font-display text-3xl ' + (result.score >= ELEVATED ? 'text-warn' : '')}>{result.level}</h2>
-        </div>
-        <div className="relative my-3 flex h-2 bg-rule" aria-hidden>
-          <span className="bg-felt" style={{ width: ELEVATED + '%' }} />
-          <span className="bg-warn" style={{ width: (HIGH - ELEVATED) + '%' }} />
-          <span className="grow bg-flag" />
-          <span className="absolute -top-1 h-4 w-1 -translate-x-1/2 bg-ink ring-1 ring-sheet" style={{ left: result.score + '%' }} />
-        </div>
-        <p className="text-xs text-soft">Low below {ELEVATED} · Elevated from {ELEVATED} · High from {HIGH}</p>
-      </div>
-      <div className="md:border-l md:border-rule md:pl-7">
-        <p className="label">Local player study · {band} · {STUDY_GAMES} matched games</p>
-        <p className="mt-2 text-lg">This run ranked above <strong>{below} of {scale.fit}</strong> calibration players{result.tied ? ' and tied with ' + result.tied : ''}.</p>
-        <p className="mt-1 text-sm text-soft">The score measures how unusual the performance was. It cannot estimate the probability of assistance.</p>
-      </div>
-    </div>
-    <div className="border-t border-rule p-5 sm:p-7">
-      <h3 className="font-display text-2xl">How the score adds up</h3>
-        <p className="mt-1 text-sm text-soft">Each measure is compared with the same {scale.fit} players. Multiply its adjusted Z by its weight to get its contribution.</p>
+  const band = ratingBand(p.band);
+  return <details className="border-t border-rule px-5 py-4 sm:px-7">
+      <summary className="cursor-pointer font-semibold">How the performance rank was calculated · Percentile {result.score.toFixed(1)}</summary>
+      <p className="mt-1 text-sm text-soft">Each measure is compared with the same {scale.fit} players. Multiply its adjusted Z by its weight to get its contribution.</p>
       <div className="mt-4 hidden grid-cols-[1.65fr_repeat(5,1fr)] gap-2 text-right md:grid label">
         {['Measure', 'Player', 'Peer mean', 'Adjusted Z', 'Weight', 'Contribution'].map(h =>
           <span key={h} className="first:text-left">{h}</span>)}
@@ -100,6 +138,5 @@ export function PerformanceScore({ rows, summary }: { rows: Row[]; summary: Retu
         <p className="mt-2">For each measure we subtract the calibration mean and divide by its standard deviation, then multiply by its weight. Calculations use unrounded values. Standard deviations were {components.map(c => measures[c.key].toLowerCase() + ' ' + (c.key === 'consistency' ? fmtPct(c.sd, 1) : c.sd.toFixed(3))).join(', ')}.</p>
         <p className="mt-2">Among {scale.test} held-out players, {scale.topDecile} reached {ELEVATED} or higher. The mean rank was {scale.testMean.toFixed(1)}. Each calibration player moves the rank by {(100 / scale.fit).toFixed(1)} points. Small groups give coarse ranks.</p>
       </details>
-    </div>
-  </Sheet>;
+  </details>;
 }

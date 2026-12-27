@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { measure, measures, PerformanceScore, StudyMembers } from './PerformanceScore';
-import { calibrate, performance, qualityBaseline, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
+import { performance, qualityBaseline, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
+import { playerScale } from '../lib/playerReference';
 import type { summarize } from '../lib/criticalPeers';
 import { CriticalPanel } from './CriticalPanel';
 import { peer, comparePlayer, type Baseline, type Comparison, type SignalKey } from '../lib/baseline';
@@ -67,7 +68,7 @@ export function ScoreIndicators({ rows, summary, matched }: {
   const members = useContext(StudyMembers);
   const inputs = useMemo(() => comparePlayer(qualityBaseline(), rows), [rows]);
   const p = matched ? performance(rows, summary) : null;
-  const scale = p && calibrate(members, p.band, p.id);
+  const scale = p && playerScale(members, p);
   const components = p && scale?.rank ? scale.breakdown(p).components : [];
   const descriptions = {
     critical: p ? p.hits + ' of ' + p.n + ' top moves found against ' + p.expected.toFixed(1) + ' expected. Values below are Critical Z.' : '',
@@ -75,18 +76,18 @@ export function ScoreIndicators({ rows, summary, matched }: {
     consistency: p ? Math.round(p.consistency * rows.length) + ' of ' + rows.length + ' games above peer-average move quality.' : '',
   };
   return <Sheet className="border-ink p-5 sm:p-7">
-    <h2 className="font-display text-2xl font-medium">Suspicion score components</h2>
+    <h2 className="font-display text-2xl font-medium">Performance score components</h2>
     {p && scale?.rank ? <>
-      <p className="mt-1 text-sm text-soft">The markers show the Score tab’s adjusted Z values against {scale.fit} local study players rated {ratingBand(p.band)}. Right of centre means above average. The grey band spans ±2 SD.</p>
+      <p className="mt-1 text-sm text-soft">The markers show the adjusted Z values from the Overview against {scale.fit} {scale.source} study players rated {ratingBand(p.band)}. Right of centre means above average. The grey band spans ±2 SD.</p>
       <ul className="mt-3 divide-y divide-rule border-y border-rule">
         {components.map(c => <Indicator key={c.key} name={measures[c.key] + ' · ' + fmtPct(c.weight)}
           what={descriptions[c.key]} z={c.adjusted} source={'Percentile ' + c.percentile.toFixed(1)}
           values={measure(c.key, c.value) + ' vs ' + measure(c.key, c.mean) + ' for peers'} />)}
       </ul>
     </> : <p className="mt-2 text-sm text-soft">{!matched
-      ? 'The recent selection is separate from the score. Select the scored games to see the three weighted charts.'
+      ? 'The recent selection is separate from the score. The charts require 30 qualifying games.'
       : !p ? 'The weighted charts need a complete review of 30 matched games and enough critical decisions.'
-        : 'The weighted charts need enough calibration and held-out players in your local study. See Score for details.'}</p>}
+        : 'The weighted charts need enough study players. See Overview for details.'}</p>}
     {inputs && <>
       <h3 className="mt-6 font-display text-xl">Move quality inputs</h3>
       <p className="mt-1 text-sm text-soft">These measures share one {fmtPct(weights.quality)} weight. The charts compare the selected games with the bundled game reference. Lower errors and losses move the marker right.</p>
@@ -274,7 +275,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
             Which moves <em className="font-normal italic">mattered most?</em>
           </h1>
           <p className="mt-4 max-w-[58ch] text-[1.05rem] text-soft">
-            Check a player’s critical moves and compare a run of 30 games with your local player study. Stockfish runs here in your browser.
+            See how often a player found the best move when it mattered. Compare up to 30 rated blitz games with players of similar strength.
           </p>
         </div>}
         <details open={!result} className="min-w-0" key={result ? 'again' : 'first'}>
@@ -294,7 +295,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
                 autoCorrect="off"
                 spellCheck={false}
                 maxLength={80}
-                placeholder="e.g. the name from your last game"
+                placeholder="Name or profile URL"
                 aria-invalid={Boolean(formError)}
                 aria-describedby={formError ? 'suspect-error' : undefined}
                 className="num min-h-11 min-w-0 flex-1 border border-rule-strong bg-paper px-3 text-base placeholder:text-soft/80 focus:border-ink disabled:opacity-60"
@@ -308,7 +309,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
                 {formError}
               </p>
             )}
-            <p className="mt-3 text-sm text-soft">Includes the full position review. A score needs 30 qualifying games and enough <a className="underline" href="#players">study players</a> in the same rating band.</p>
+            <p className="mt-3 text-sm text-soft">Stockfish runs in your browser. You can review moves and games without setting up a player study.</p>
             <details className="mt-3 border-t border-rule pt-3">
               <summary className="cursor-pointer text-sm font-semibold">Analysis options · {matched ? '30 matched games' : '30 matched + ' + max + ' recent'}</summary>
               <label className="mt-3 flex items-center gap-2 text-sm">
@@ -377,7 +378,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
       {!run && !result && !error && (
         <div className="grid gap-x-8 gap-y-5 border-t border-rule pt-6 sm:grid-cols-3">
           {[
-            ['Score', 'See the combined percentile and the contribution of each measure.'],
+            ['Overview', 'Compare critical moves and accuracy with rating peers. A performance rank needs 30 qualifying games and enough study players.'],
             ['Positions and games', 'Inspect engine alternatives and compare individual games with a reference of ' + fmtInt(baselineGames) + ' games.'],
             ['Limits', 'Unusual performance can have many explanations. These measurements cannot establish whether a player received assistance.'],
           ].map(([h, t]) => (
@@ -392,18 +393,26 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
   );
 }
 
-const sections = ['Score', 'Positions', 'Games'] as const;
+const sections = ['Overview', 'Positions', 'Games'] as const;
 function ResultView({ result, base, onRetry }: { result: CheckResult; base: Baseline; onRetry: () => void }) {
   const { profile, rows, studyRows } = result;
-  const [tab, setTab] = useState<typeof sections[number]>('Score');
+  const [tab, setTab] = useState<typeof sections[number]>('Overview');
   const bot = profile.title === 'BOT';
   const separate = !result.matched && !bot && studyRows.length === STUDY_GAMES &&
     (rows.length !== studyRows.length || rows.some((r, i) => r.g !== studyRows[i].g));
   const [dataset, setDataset] = useState<'primary' | 'study'>(separate ? 'study' : 'primary');
   const study = dataset === 'study';
+  const hasMatched = result.matched || (!result.studyError && studyRows.length === STUDY_GAMES);
   const shown = study ? studyRows : rows;
   const positions = study ? result.study : result.primary;
-  const comparison = useMemo(() => shown.length >= 10 && !bot ? comparePlayer(base, shown) : null, [base, shown, bot]);
+  // The Overview always describes the scored set if available. Browsing recent
+  // games should neither change that summary nor reset an ongoing deeper search.
+  const overviewRows = separate ? studyRows : rows;
+  const overviewPositions = separate ? result.study : result.primary;
+  const overviewComparison = useMemo(() => overviewRows.length >= 10 && !bot ? comparePlayer(base, overviewRows) : null,
+    [base, overviewRows, bot]);
+  const comparison = useMemo(() => shown === overviewRows ? overviewComparison :
+    shown.length >= 10 && !bot ? comparePlayer(base, shown) : null, [base, shown, bot, overviewRows, overviewComparison]);
   const facts = [
     profile.blitzRating != null && `Blitz ${profile.blitzRating}${profile.provisional ? '?' : ''}`,
     profile.blitzGames != null && `${fmtInt(profile.blitzGames)} blitz games`,
@@ -460,18 +469,24 @@ function ResultView({ result, base, onRetry }: { result: CheckResult; base: Base
             </button>)}
         </div>
       </div>
-      <div role="tabpanel" id="panel-Score" aria-labelledby="tab-Score" hidden={tab !== 'Score'}>
-        {!bot && !result.studyError && <PerformanceScore rows={studyRows} summary={result.study.peers?.summary ?? null} />}
+      <div role="tabpanel" id="panel-Overview" aria-labelledby="tab-Overview" hidden={tab !== 'Overview'}>
+        {!bot && <PerformanceScore rows={overviewRows} summary={overviewPositions.peers?.summary ?? null}
+          comparison={overviewComparison} matched={hasMatched} matchedCount={result.studyError ? null : studyRows.length}
+          onReview={overviewPositions.reviews.length ? () => {
+            setDataset(separate ? 'study' : 'primary');
+            setTab('Positions');
+            document.getElementById('tab-Positions')?.focus();
+          } : undefined} />}
         {bot && <p>The Positions and Games tabs contain this account’s analysis.</p>}
       </div>
-      {separate && tab !== 'Score' && <Segmented legend="Game selection" value={dataset} onChange={setDataset} options={[
+      {separate && tab !== 'Overview' && <Segmented legend="Game selection" value={dataset} onChange={setDataset} options={[
         { value: 'primary', label: 'Recent · ' + rows.length }, { value: 'study', label: 'Scored · ' + studyRows.length },
       ]} />}
       <div role="tabpanel" id="panel-Positions" aria-labelledby="tab-Positions" hidden={tab !== 'Positions'}>
-        <CriticalPanel key={dataset} data={positions} effort={result.nodes} />
+        <CriticalPanel key={dataset} data={positions} effort={result.nodes} rows={shown} />
       </div>
       <div role="tabpanel" id="panel-Games" aria-labelledby="tab-Games" hidden={tab !== 'Games'} className="space-y-6">
-        <GameDetails result={result} rows={shown} study={study} matched={study || !separate} comparison={comparison} base={base} />
+        <GameDetails result={result} rows={shown} study={study} matched={hasMatched && shown === overviewRows} comparison={comparison} base={base} />
       </div>
     </>
   );
@@ -507,7 +522,7 @@ function GameDetails({ result, rows, study, matched, comparison, base }: {
         <ScoreIndicators rows={rows} summary={result.study.peers?.summary ?? null} matched={matched} />
         <Sheet className="p-5 sm:p-7">
           <h2 className="font-display text-2xl font-medium">Supplementary indicators</h2>
-          <p className="mt-1 text-sm text-soft">These charts provide context and have no weight in the suspicion score. Right of centre means greater precision or less variation.</p>
+          <p className="mt-1 text-sm text-soft">These charts provide context and have no weight in the performance score. Right of centre means greater precision or less variation.</p>
           <GameIndicators comparison={comparison} quality={false} />
           {comparison.hard && <div className="mt-6 grid gap-6 md:grid-cols-2">
             <div>

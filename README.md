@@ -6,13 +6,13 @@ A browser-only review of public rated blitz games. The app compares games with r
 
 Open `dist/index.html` in a modern browser with an internet connection for Lichess. Enter a Lichess username or profile URL and click **Run check**. The default is 30 qualifying games with a full critical-position review at 40,000 nodes per decision. If a browser restricts pages opened from disk, run the Vite preview described below.
 
-**Score** shows the combined percentile and its breakdown. **Positions** shows the critical choices and board. **Games** charts the three weighted score components against the local player study and the four move quality inputs against the bundled game reference. The supplementary charts cover difficult positions, accuracy variation and tempo variation. They carry no score weight. The general game comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
+**Overview** compares critical moves and accuracy with peers, even when there is no combined rank. Expand the rank calculation for the full breakdown. **Positions** shows the critical choices and board. **Games** charts the three weighted score components against the selected player study and the four move quality inputs against the bundled game reference. The supplementary charts cover difficult positions, accuracy variation and tempo variation. They carry no score weight. The general game comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
 
 ## Review critical positions
 
 1. **Run check** evaluates games and automatically reviews every eligible decision. In **Analysis options**, you can also include the most recent 20–50 games. The Positions and Games tabs then let you inspect the recent games or the scored set when they differ.
 2. The review uses Stockfish 19 lite with up to three lines and a fixed 40,000 nodes per decision, matching the separate reference study. With Standard or Deep selected you can switch to **Deeper review** at your chosen budget. Deeper lines are for exploration only. The browser caches completed searches separately by node budget when local storage is available.
-3. The board lists the largest gaps first. Choose a move to highlight its source and destination, use **Next** to browse, or open the original position on Lichess. **Include recaptures and smaller gaps** shows the rest of the reviewed decisions.
+3. The board lists the largest gaps first. **Chronological** orders games by date and moves by ply. **Most unexpected** shows only supported top choices the player found, ordered by increasing predicted peer probability. It requires a complete peer comparison and at least one match. Groups show actual and expected counts below 50%, from 50% to under 70%, and from 70% up. Neither sorting nor grouping changes the score. Choose a move to highlight its source and destination, use **Next** to browse, or open the original position on Lichess. **Include recaptures and smaller gaps** shows the rest of the reviewed decisions.
 
 A decision is eligible after move 8 when the evaluation before the move gives a win chance strictly between 15% and 85% and there are at least two legal options. Selection does not use whether the player made a mistake. A critical position has a gap of at least 10 estimated win-probability points between the two leading choices at a common completed search depth. The 10-point cutoff is defined in `src/lib/critical.ts`.
 
@@ -30,19 +30,25 @@ Historical difficulty tiers use seven board features, with precision defined as 
 
 The critical Z score is `(hits − Σp) / √Σ[p(1−p)]`. The upper tail comes from a Poisson-binomial distribution over the individual match probabilities. Both assume independent decisions with known probabilities. Correlation and prediction error can exaggerate apparent rarity.
 
+## Bundled player study
+
+The bundled export contains 221 anonymous summaries for 1400–1599, 1800–1999, 2000–2199 and 2200–2399. A qualifying local study takes priority in its band. Otherwise the app uses the bundled reference where available. The two samples are never pooled. Local comparisons exclude the checked ID. The anonymous comparison excludes matching triples of component values, allowing for rounding. An account with a different set of games may still appear in the bundled sample.
+
+To update the bundle, choose **Export anonymous results** on the Player study page. Run `node --import tsx scripts/bundle-players.ts path/to/export.json` using one complete export, then run the tests and rebuild. The script replaces the reference with only the rating band, split and three component values for each player, plus model metadata. Incompatible bundles are ignored.
+
 ## Run the player study
 
 1. Open **Player study**. Choose one rating band and **Pilot · 1**, then **Start study**. The default all-band pilot targets nine accounts.
 2. Extend to 50 or 100 players per band with **Resume study**. The full target is 900 accounts × 30 player-games. Keep the tab open while running. CPU time and Lichess limits can stretch this over many hours. Pause and resume in the same browser on the same site. Each completed account is saved. An interrupted account is retried with the recent engine cache.
 3. Use **Export anonymous results** for the player summaries without names. The export is for analysis. The local checkpoint also contains public account IDs and the queue, and is specific to this model version. A study run on localhost will not populate GitHub Pages or another browser.
 4. Under **Check a player**, run a check. The score uses the first 30 usable games from the latest 50 server-analysed rated blitz games, requiring a rating of 800–2599 and excluding bots. Each account is assigned by mean game rating. The optional recent game selection does not change this rule.
-5. “Expected for peers” uses the bundled position model. The local player study supplies the average, standard deviation and percentile for each measure. The Score tab shows how the adjusted values and weights produce the combined total, then ranks that total against the calibration players.
+5. “Expected for peers” uses the bundled position model. The selected player study supplies the average, standard deviation and percentile for each measure. The Overview shows how the adjusted values and weights produce the combined total, then ranks that total against the calibration players.
 
 The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. Every fifth accepted account per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
 
 The score combines critical Z (50%), move quality (35%) and the share of games above peer-average quality (15%). Quality averages rating-standardised accuracy, precision when available, inverted error rate and inverted centipawn loss within each game using the fixed bundled reference. Games receive equal weight. Timing is descriptive. Each component is standardised using calibration accounts in the same band. The 0–100 score is the empirical percentile of the weighted sum with half credit for ties. The weights are provisional and the components can overlap.
 
-The experimental suspicion level is **Low** below the 90th percentile, **Elevated** from the 90th to below the 95th, and **High** from the 95th. These are provisional review thresholds. They measure unusual performance and cannot give the probability of outside assistance. The independent-move tail probability is never used to assign a level.
+The Overview highlights above typical performance from the 90th percentile and unusually strong performance from the 95th. These provisional descriptions cannot give the probability of outside assistance. The independent-move tail probability does not affect the rank.
 
 ## Development
 

@@ -6,11 +6,14 @@ import { PerformanceScore, StudyMembers } from '../src/components/PerformanceSco
 import { ScoreIndicators } from '../src/components/CheckView';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
+import { bundledPlayers, playerScale } from '../src/lib/playerReference';
+import { comparePlayer } from '../src/lib/baseline';
+import { qualityBaseline } from '../src/lib/performance';
 import { summarize } from '../src/lib/criticalPeers';
 import { PEER_NODES } from '../src/lib/criticalFeatures';
 import { type Review, type reviewPositions } from '../src/lib/critical';
 import { lichess } from '../src/lib/lichess';
-import { calibrate, performance, studyGames, studyRequest, suspicionLevel, type Member } from '../src/lib/performance';
+import { calibrate, performance, studyGames, studyRequest, performanceLevel, type Member } from '../src/lib/performance';
 import { emptyStudy, remaining, reviewStudyGames, runPlayerStudy } from '../src/lib/playerStudy';
 
 const moves = games[0].moves.slice(0, 36);
@@ -87,7 +90,7 @@ test('only fit accounts in this band set ranks, excluding the player being check
   const result = calibrate(members, 4);
   assert.ok(result.rank);
   assert.equal(result.rank(members[19]), 48.75);
-  assert.deepEqual(result.compare(members[19]), {score:48.75, level:'Low', above:20, tied:1});
+  assert.deepEqual(result.compare(members[19]), {score:48.75, level:'Performance among peers', above:20, tied:1});
   const breakdown = result.breakdown(members[19]);
   assert.deepEqual(breakdown.components.map(c => c.weight), [0.5, 0.35, 0.15]);
   assert.equal(breakdown.components[0].mean, 19.5);
@@ -107,9 +110,10 @@ test('only fit accounts in this band set ranks, excluding the player being check
   assert.equal(updated.topDecile, 0);
 });
 
-test('suspicion levels use the combined percentile with inclusive review thresholds', () => {
-  assert.deepEqual([0, 89.99, 90, 94.99, 95, 100].map(suspicionLevel),
-    ['Low', 'Low', 'Elevated', 'Elevated', 'High', 'High']);
+test('performance descriptions use the combined percentile with inclusive review thresholds', () => {
+  assert.deepEqual([0, 89.99, 90, 94.99, 95, 100].map(performanceLevel),
+    ['Performance among peers', 'Performance among peers', 'Above typical performance', 'Above typical performance',
+      'Unusually strong performance', 'Unusually strong performance']);
 });
 
 test('a regular 40-game check scores only the same 30 games as the matching study', async t => {
@@ -136,17 +140,30 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   }));
   function render(cohort: Member[], rows = checked.studyRows) {
     return renderToStaticMarkup(createElement(StudyMembers.Provider, { value:cohort },
-      createElement(PerformanceScore, {rows, summary: checked.study.peers!.summary})));
+      createElement(PerformanceScore, {rows, matched: true, matchedCount: rows.length,
+        comparison: comparePlayer(qualityBaseline(), rows), summary: checked.study.peers!.summary})));
   }
   const scored = render(members);
   assert.match(scored, /2000–2199/);
-  assert.match(scored, /Suspicion level · experimental/);
-  assert.match(scored, />High<\/h2>/);
-  assert.match(scored, /40<\/strong> calibration players/);
+  assert.match(scored, /Unusually strong performance/);
+  assert.match(scored, /40<\/strong> players in the local study/);
+  assert.match(scored, /<details[^>]*><summary[^>]*>How the performance rank was calculated/);
   assert.match(scored, /Weighted total/);
   assert.match(scored, /adjusted Z/);
-  assert.match(render(members.slice(0,49)), /Suspicion level pending/);
-  assert.match(render(members, checked.studyRows.slice(0,29)), /Suspicion level unavailable/);
+  const fresh = render([]);
+  assert.match(fresh, /57<\/strong> players in the bundled study/);
+  assert.match(fresh, /Average accuracy/);
+  assert.match(fresh, /Best moves in critical positions/);
+  assert.doesNotMatch(fresh, /Suspicion/);
+  assert.match(render(members.slice(0,49)), /bundled study/);
+  const partial = render(members, checked.studyRows.slice(0,29));
+  assert.match(partial, /Found 29/);
+  assert.match(partial, /critical moves found/);
+  assert.doesNotMatch(partial, /Weighted total/);
+  const uncovered = render([], checked.studyRows.map(r => ({...r, r: 1650})));
+  assert.match(uncovered, /1600–1799/);
+  assert.match(uncovered, /Average accuracy/);
+  assert.doesNotMatch(uncovered, /Weighted total/);
   const graphs = (matched: boolean, cohort = members) => renderToStaticMarkup(
     createElement(StudyMembers.Provider, { value:cohort },
       createElement(ScoreIndicators, {rows: checked.studyRows, summary: comparison.summary, matched})));
@@ -155,7 +172,8 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
     'Move accuracy', 'Precision', 'Error rate', 'Average centipawn loss']) assert.ok(charts.includes(label));
   assert.doesNotMatch(charts, /Difficult positions|Variation across games|Tempo variation/);
   assert.doesNotMatch(graphs(false), /Percentile|Critical choices · 50%/);
-  assert.doesNotMatch(graphs(true, members.slice(0,49)), /Percentile|Critical choices · 50%/);
+  assert.match(graphs(true, []), /57 bundled study players/);
+  assert.match(graphs(true, members.slice(0,49)), /Critical choices · 50%/);
 });
 
 test('recent games and the automatic score share one search per position', async t => {
@@ -204,4 +222,16 @@ test('steady low-quality play does not earn consistency credit and clocks have n
   assert.equal(p.consistency, 0);
   assert.ok(p.quality < 0);
   assert.deepEqual(performance(rows.map(r => ({ ...r, tcv: 100 })), s), p);
+});
+
+test('anonymous reference covers four bands without identifiers, pooling or matching the exact same run', () => {
+  assert.equal(bundledPlayers.length, 221);
+  const member = bundledPlayers.find(m => m.band === 3 && !m.holdout)!;
+  assert.deepEqual(Object.keys(member).sort(), ['band','consistency','critical','holdout','quality']);
+  const p = { ...member, id: 'example', n: 25, hits: 10, expected: 12 };
+  const excluded = playerScale([], {...p, quality: p.quality + 1e-14});
+  assert.equal(excluded.fit, 39);
+  assert.equal(excluded.rank, null);
+  assert.ok(playerScale([], {...p, quality: p.quality + 0.1}).rank);
+  assert.equal(playerScale([], {...p, band: 4}).rank, null);
 });
