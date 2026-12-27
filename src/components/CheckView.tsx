@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { PerformanceScore } from './PerformanceScore';
+import { STUDY_GAMES } from '../lib/performance';
 import { CriticalPanel } from './CriticalPanel';
 import { peer, comparePlayer, type Baseline, type Comparison, type SignalKey } from '../lib/baseline';
 import { runCheck, type CheckProgress, type CheckResult, type Stage } from '../lib/check';
@@ -41,8 +43,9 @@ function useNet(): NetState {
 const STAGES: { key: Stage; label: string }[] = [
   { key: 'profile', label: 'Look up the account' },
   { key: 'games', label: 'Fetch the latest rated blitz games' },
-  { key: 'engine', label: 'Evaluate games Lichess has not analysed' },
-  { key: 'score', label: 'Compare with rating peers' },
+  { key: 'engine', label: 'Evaluate games and identify eligible moves' },
+  { key: 'review', label: 'Review critical positions with Stockfish' },
+  { key: 'score', label: 'Compare with rating peers and calculate the score' },
 ];
 
 function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; onCancel: () => void }) {
@@ -89,7 +92,7 @@ function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; 
                     {p.fromCache ? ` · ${p.fromCache} evaluated here before` : ''}
                   </p>
                 )}
-                {s.key === 'engine' && state === 'done' && !p.toAnalyse && <p className="text-sm text-soft">Nothing to do, every game already had evaluations.</p>}
+                {s.key === 'engine' && state === 'done' && !p.toAnalyse && <p className="text-sm text-soft">Used existing evaluations.</p>}
                 {s.key === 'engine' && state === 'active' && (
                   <div className="mt-1.5">
                     <div className="h-2 border border-ink bg-sheet">
@@ -102,6 +105,12 @@ function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; 
                     </p>
                   </div>
                 )}
+                {s.key === 'review' && p.reviewTotal != null && <div className="mt-1">
+                  <div className="h-2 bg-rule" role="progressbar" aria-label="Reviewing positions" aria-valuenow={p.reviewDone} aria-valuemax={p.reviewTotal || 1}>
+                    <div className="h-full bg-felt" style={{ width: (p.reviewDone ?? 0) * 100 / (p.reviewTotal || 1) + '%' }} />
+                  </div>
+                  <p className="num mt-1 text-sm text-soft">{fmtInt(p.reviewDone ?? 0)} / {fmtInt(p.reviewTotal)} positions · 40k nodes</p>
+                </div>}
                 {state === 'active' && (s.key === 'profile' || s.key === 'games') && (
                   <p className="text-sm text-soft">
                     {net.phase === 'cooldown'
@@ -123,7 +132,7 @@ function ProgressPanel({ name, p, onCancel }: { name: string; p: CheckProgress; 
 export function CheckView({ base, baselineGames }: { base: Baseline; baselineGames: number }) {
   const [input, setInput] = useState('');
   const [max, setMax] = useState(30);
-  const [matched, setMatched] = useState(false);
+  const [matched, setMatched] = useState(true);
   const [nodes, setNodes] = useState(100000);
   const [formError, setFormError] = useState('');
   const [run, setRun] = useState<{ name: string; progress: CheckProgress } | null>(null);
@@ -141,8 +150,6 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
   const resultRef = useRef<HTMLDivElement>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
-  const comparison = useMemo(() => result && result.rows.length >= 10 && result.profile.title !== 'BOT'
-    ? comparePlayer(base, result.rows) : null, [base, result]);
 
   async function start(raw: string) {
     const name = parseName(raw);
@@ -192,88 +199,95 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
 
   return (
     <div className="space-y-8">
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] lg:items-end">
-        <div>
-          <p className="label mb-2">Lichess · rated blitz · first-pass screen</p>
+      {!busy && <div className={cn('grid items-center gap-6', !result && 'lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]')}>
+        {!result && <div>
+          <p className="label mb-2">Lichess · rated blitz</p>
           <h1 className="font-display text-[2.6rem] font-medium leading-[1.02] tracking-tight sm:text-6xl">
             Which moves <em className="font-normal italic">mattered most?</em>
           </h1>
           <p className="mt-4 max-w-[58ch] text-[1.05rem] text-soft">
-            Compare a player’s recent games with rating peers, then explore the positions where one move stood out. The reference study covers {fmtInt(baselineGames)} evaluated blitz games.
+            Check a player’s critical moves and compare a run of 30 games with your local player study. Stockfish runs here in your browser.
           </p>
-        </div>
-        <form onSubmit={onSubmit} noValidate className="min-w-0 border border-ink bg-sheet p-4 sm:p-5">
-          <label htmlFor="suspect" className="label">
-            Lichess username
-          </label>
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-            <input
-              id="suspect"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={busy}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={80}
-              placeholder="e.g. the name from your last game"
-              aria-invalid={Boolean(formError)}
-              aria-describedby={formError ? 'suspect-error' : undefined}
-              className="num min-h-11 min-w-0 flex-1 border border-rule-strong bg-paper px-3 text-base placeholder:text-soft/80 focus:border-ink disabled:opacity-60"
-            />
-            <Button type="submit" disabled={busy || !input.trim()}>
-              {busy ? 'Checking…' : 'Run check'}
-            </Button>
-          </div>
-          {formError && (
-            <p id="suspect-error" className="mt-2 text-sm text-flag" role="alert">
-              {formError}
-            </p>
-          )}
-          <label className="mt-4 flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" className="accent-ink" checked={matched} disabled={busy} onChange={e => setMatched(e.target.checked)} />
-            Match the player study for a suspicion level
-          </label>
-          {matched ? <p className="mt-2 text-sm text-soft">Uses 30 qualifying games from the last 50 analysed by Lichess. Choose “Review all” after the check. A percentile requires enough local <a className="underline" href="#players">study players</a> in this band.</p> :
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">
-            <Segmented legend="Games to pull" value={max} onChange={setMax} disabled={busy} options={[20, 30, 40, 50].map((v) => ({ value: v, label: String(v) }))} />
-            <Segmented
-              legend="Engine effort"
-              value={nodes}
-              onChange={setNodes}
-              disabled={busy}
-              options={[
-                { value: 40000, label: 'Quick', hint: '40k nodes per position' },
-                { value: 100000, label: 'Standard', hint: '100k nodes per position' },
-                { value: 300000, label: 'Deep', hint: '300k nodes per position; about 3× slower' },
-              ]}
-            />
-          </div>}
-          {recent.length > 0 && !busy && (
-            <div className="mt-4 border-t border-rule pt-3">
-              <p className="label mb-1.5">Checked earlier</p>
-              <ul className="flex flex-wrap gap-1.5">
-                {recent.map((r) => (
-                  <li key={r.name}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInput(r.name);
-                        void start(r.name);
-                      }}
-                      className="num inline-flex min-h-9 max-w-[14rem] items-center gap-2 border border-rule-strong px-2.5 text-[0.8125rem] hover:border-ink"
-                    >
-                      <span className="truncate">{r.name}</span>
-                      <span className="text-soft">{r.n} games</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+        </div>}
+        <details open={!result} className="min-w-0" key={result ? 'again' : 'first'}>
+          <summary className={result ? 'cursor-pointer text-sm font-semibold' : 'hidden'}>Run another check</summary>
+          <form onSubmit={onSubmit} noValidate className="min-w-0 border border-ink bg-sheet p-4 sm:p-5">
+            <label htmlFor="suspect" className="label">
+              Lichess username
+            </label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="suspect"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={busy}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={80}
+                placeholder="e.g. the name from your last game"
+                aria-invalid={Boolean(formError)}
+                aria-describedby={formError ? 'suspect-error' : undefined}
+                className="num min-h-11 min-w-0 flex-1 border border-rule-strong bg-paper px-3 text-base placeholder:text-soft/80 focus:border-ink disabled:opacity-60"
+              />
+              <Button type="submit" disabled={busy || !input.trim()}>
+                {busy ? 'Checking…' : 'Run check'}
+              </Button>
             </div>
-          )}
-        </form>
-      </div>
+            {formError && (
+              <p id="suspect-error" className="mt-2 text-sm text-flag" role="alert">
+                {formError}
+              </p>
+            )}
+            <p className="mt-3 text-sm text-soft">Includes the full position review. A score needs 30 qualifying games and enough <a className="underline" href="#players">study players</a> in the same rating band.</p>
+            <details className="mt-3 border-t border-rule pt-3">
+              <summary className="cursor-pointer text-sm font-semibold">Analysis options · {matched ? '30 matched games' : '30 matched + ' + max + ' recent'}</summary>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" className="accent-ink" checked={!matched} disabled={busy} onChange={e => setMatched(!e.target.checked)} />
+                Also analyse the latest games, including those without Lichess evaluations
+              </label>
+              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">
+                {!matched && <Segmented legend="Recent games" value={max} onChange={setMax} disabled={busy} options={[20, 30, 40, 50].map((v) => ({ value: v, label: String(v) }))} />}
+                <Segmented
+                  legend="Optional deeper analysis"
+                  value={nodes}
+                  onChange={setNodes}
+                  disabled={busy}
+                  options={[
+                    { value: 40000, label: 'Quick', hint: '40k nodes per position' },
+                    { value: 100000, label: 'Standard', hint: '100k nodes per position' },
+                    { value: 300000, label: 'Deep', hint: '300k nodes per position; about 3× slower' },
+                  ]}
+                />
+              </div>
+              <p className="mt-2 text-xs text-soft">Applies to missing game evaluations and optional deeper searches. Scoring always uses 40k nodes per position.</p>
+            </details>
+            {recent.length > 0 && !busy && (
+              <div className="mt-4 border-t border-rule pt-3">
+                <p className="label mb-1.5">Checked earlier</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {recent.map((r) => (
+                    <li key={r.name}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInput(r.name);
+                          void start(r.name);
+                        }}
+                        className="num inline-flex min-h-9 max-w-[14rem] items-center gap-2 border border-rule-strong px-2.5 text-[0.8125rem] hover:border-ink"
+                      >
+                        <span className="truncate">{r.name}</span>
+                        <span className="text-soft">{r.n} games</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </form>
+        </details>
+      </div>}
 
       {run && <ProgressPanel name={run.name} p={run.progress} onCancel={cancel} />}
 
@@ -288,15 +302,15 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
 
       {result && (
         <div ref={resultRef} tabIndex={-1} className="rise space-y-6 outline-none">
-          <ResultView result={result} comparison={comparison} base={base} />
+          <ResultView result={result} base={base} onRetry={() => void start(result.profile.name)} />
         </div>
       )}
 
       {!run && !result && !error && (
         <div className="grid gap-x-8 gap-y-5 border-t border-rule pt-6 sm:grid-cols-3">
           {[
-            ['Game comparison', 'Compare accuracy, mistakes and consistency after move 8. These game averages require at least 10 usable games.'],
-            ['Critical positions', 'See how often the player chose the top move when one option stood out, compared with the expected rate for their rating and positions.'],
+            ['Score', 'See the combined percentile and the contribution of each measure.'],
+            ['Positions and games', 'Inspect engine alternatives and compare individual games with a reference of ' + fmtInt(baselineGames) + ' games.'],
             ['Limits', 'Unusual performance can have many explanations. These measurements cannot establish whether a player received assistance.'],
           ].map(([h, t]) => (
             <div key={h}>
@@ -310,22 +324,30 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
   );
 }
 
-function ResultView({ result, comparison, base }: { result: CheckResult; comparison: Comparison | null; base: Baseline }) {
-  const { profile, rows } = result;
-  const avgRating = rows.length ? rows.reduce((s, r) => s + r.r, 0) / rows.length : 0;
+const sections = ['Score', 'Positions', 'Games'] as const;
+function ResultView({ result, base, onRetry }: { result: CheckResult; base: Baseline; onRetry: () => void }) {
+  const { profile, rows, studyRows } = result;
+  const [tab, setTab] = useState<typeof sections[number]>('Score');
+  const bot = profile.title === 'BOT';
+  const separate = !result.matched && !bot && studyRows.length === STUDY_GAMES &&
+    (rows.length !== studyRows.length || rows.some((r, i) => r.g !== studyRows[i].g));
+  const [dataset, setDataset] = useState<'primary' | 'study'>(separate ? 'study' : 'primary');
+  const study = dataset === 'study';
+  const shown = study ? studyRows : rows;
+  const positions = study ? result.study : result.primary;
+  const comparison = useMemo(() => shown.length >= 10 && !bot ? comparePlayer(base, shown) : null, [base, shown, bot]);
   const facts = [
     profile.blitzRating != null && `Blitz ${profile.blitzRating}${profile.provisional ? '?' : ''}`,
     profile.blitzGames != null && `${fmtInt(profile.blitzGames)} blitz games`,
     profile.createdAt != null && `joined ${new Date(profile.createdAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`,
   ].filter(Boolean);
-  const reportUrl = `https://lichess.org/report?username=${encodeURIComponent(profile.name)}`;
 
   return (
     <>
-      <Sheet className="p-5 sm:p-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-rule pb-4">
+      <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <div className="min-w-0">
-            <p className="label">Account</p>
+            <p className="label">Rated blitz · player analysis</p>
             <p className="flex min-w-0 items-baseline gap-2 font-display text-2xl font-medium sm:text-3xl">
               {profile.title && <span className="num shrink-0 text-base text-flag">{profile.title}</span>}
               <ExtLink href={`https://lichess.org/@/${encodeURIComponent(profile.name)}`} className="truncate">
@@ -346,18 +368,64 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
           {profile.title === 'BOT' && <Notice tone="neutral" title="This is a registered bot">Human peer comparisons are disabled for registered bots.</Notice>}
           {profile.provisional && <Notice tone="warn">A provisional rating may change quickly. Treat the peer comparison as approximate.</Notice>}
           {rows.some(r => r.r < 900 || r.r > 2500) && <Notice>For ratings beyond 900–2500 the comparison uses the nearest available band.</Notice>}
-          {result.engineError && (
-            <Notice tone="warn" title="Local analysis interrupted">{result.engineError} The counts below include all completed evaluations.</Notice>
+          {(result.engineError || result.reviewError || result.studyError) && (
+            <Notice tone="warn" title="Some analysis could not finish">
+              {[result.engineError, result.reviewError, result.studyError].filter(Boolean).join(' ')}
+              <button type="button" className="ml-2 font-semibold underline" onClick={onRetry}>Retry check</button>
+            </Notice>
           )}
         </div>
-        <div className="mt-6 grid gap-6 md:grid-cols-2">
+        <div className="mt-4 flex gap-5 border-b border-rule-strong" role="tablist" aria-label="Player results">
+          {sections.map((name,i) =>
+            <button key={name} type="button" role="tab" id={'tab-' + name} aria-selected={tab === name} aria-controls={'panel-' + name}
+              tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}
+              onKeyDown={e => {
+                const next = e.key === 'ArrowRight' ? (i + 1) % 3 : e.key === 'ArrowLeft' ? (i + 2) % 3 :
+                  e.key === 'Home' ? 0 : e.key === 'End' ? 2 : null;
+                if (next == null) return;
+                e.preventDefault();
+                setTab(sections[next]);
+                document.getElementById('tab-' + sections[next])?.focus();
+              }}
+              className={cn('min-h-11 border-b-2 px-1', tab === name ? 'border-ink font-semibold' : 'border-transparent text-soft hover:text-ink')}>
+              {name}
+            </button>)}
+        </div>
+      </div>
+      <div role="tabpanel" id="panel-Score" aria-labelledby="tab-Score" hidden={tab !== 'Score'}>
+        {!bot && !result.studyError && <PerformanceScore rows={studyRows} summary={result.study.peers?.summary ?? null} />}
+        {bot && <p>The Positions and Games tabs contain this account’s analysis.</p>}
+      </div>
+      {separate && tab !== 'Score' && <Segmented legend="Game selection" value={dataset} onChange={setDataset} options={[
+        { value: 'primary', label: 'Recent · ' + rows.length }, { value: 'study', label: 'Scored · ' + studyRows.length },
+      ]} />}
+      <div role="tabpanel" id="panel-Positions" aria-labelledby="tab-Positions" hidden={tab !== 'Positions'}>
+        <CriticalPanel key={dataset} data={positions} effort={result.nodes} />
+      </div>
+      <div role="tabpanel" id="panel-Games" aria-labelledby="tab-Games" hidden={tab !== 'Games'} className="space-y-6">
+        <GameDetails result={result} rows={shown} study={study} comparison={comparison} base={base} />
+      </div>
+    </>
+  );
+}
+
+function GameDetails({ result, rows, study, comparison, base }: {
+  result: CheckResult; rows: CheckResult['rows']; study: boolean; comparison: Comparison | null; base: Baseline;
+}) {
+  const avgRating = rows.length ? rows.reduce((s, r) => s + r.r, 0) / rows.length : 0;
+  const reportUrl = `https://lichess.org/report?username=${encodeURIComponent(result.profile.name)}`;
+  if (!rows.length) return <Notice>No usable games in this selection.</Notice>;
+  return (
+    <>
+      <Sheet className="p-5 sm:p-7">
+        <div className="grid gap-6 md:grid-cols-2">
           <div>
             <p className="label">Average move accuracy</p>
             <p className="num mt-1 text-5xl tracking-tight sm:text-6xl">{rows.length ? (rows.reduce((s, r) => s + r.acc, 0) / rows.length).toFixed(1) + '%' : '—'}</p>
             {comparison && <p className="mt-2 text-soft">Peers at roughly {Math.round(avgRating)} averaged {peer(base, avgRating, 'acc')?.mean.toFixed(1)}%. The chart shows the middle 80% of peer games.</p>}
             <div className="mt-5 grid grid-cols-2 gap-4">
-              <Stat label="Games used" value={rows.length + ' / ' + result.fetched} sub={result.matched ? 'Player study selection · up to 30 eligible games' : result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
-              <Stat label="Evaluation sources" value={result.fromLichess + ' / ' + result.fromCache + ' / ' + result.fromEngine} sub="Lichess / cached / new" />
+              <Stat label="Games used" value={study ? rows.length : rows.length + ' / ' + result.fetched} sub={study || result.matched ? 'Player study selection · up to 30 eligible games' : result.tooShort + ' short · ' + result.notAnalysed + ' unavailable'} />
+              <Stat label="Evaluation sources" value={study ? rows.length + ' / 0 / 0' : result.fromLichess + ' / ' + result.fromCache + ' / ' + result.fromEngine} sub="Lichess / cached / new" />
               {comparison && <>
                 <Stat label="Mean loss per move" value={Math.round(comparison.acplMean) + ' cp'} sub={'Peers ' + peer(base, avgRating, 'acpl')?.mean.toFixed(0) + ' cp'} />
                 <Stat label="Top 10% accuracy" value={comparison.elite + ' of ' + comparison.n} sub="By rating in each game" />
@@ -366,16 +434,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
           </div>
           {rows.length > 0 && <div className="min-w-0"><h3 className="mb-3 font-semibold">Accuracy by game</h3><GameStrip rows={rows} peer={comparison ? peer(base, avgRating, 'acc') : null} /></div>}
         </div>
-        {profile.title !== 'BOT' && result.matched && rows.length < 30 ? <div className="mt-5">
-          <Notice title="Suspicion level unavailable">Found {rows.length} qualifying games in this account’s latest Lichess analyses. A matched score requires 30.</Notice>
-        </div> : profile.title !== 'BOT' && rows.length < 20 && <div className="mt-5">
-          <Notice tone="warn" title={rows.length < 10 ? 'Too few games for a peer comparison' : 'Small sample'}>
-            {!result.fetched ? 'No rated blitz games were returned.' : rows.length < 10 ? 'At least 10 usable games are needed. Try a larger sample.' : 'A short streak can shift these results. Consider checking 40 or 50 games.'}
-          </Notice>
-        </div>}
       </Sheet>
-
-      {rows.length > 0 && <CriticalPanel studyRows={result.studyRows} matched={result.matched} player={profile.id} sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
       {comparison && (
         <Sheet className="p-5 sm:p-8">
           <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>
@@ -413,7 +472,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
             <div>
               <h3 className="font-display text-xl">Precision by estimated difficulty</h3>
               <p className="mt-2 text-soft">In the hardest historical tier, {comparison.hard.hits} of {comparison.hard.n} moves lost under two win-probability points. Peers averaged {fmtPct(comparison.hard.peer, 1)}.</p>
-              <p className="mt-2 text-sm text-soft">These tiers use board features across all eligible moves. The critical-position review above measures the actual gap between engine choices in a smaller sample.</p>
+              <p className="mt-2 text-sm text-soft">These tiers use board features across all eligible moves. The Positions tab shows the gap between engine choices.</p>
             </div>
             <TierBars tiers={comparison.hard.tiers} />
           </div>}
@@ -466,7 +525,7 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
 
       <div className="grid gap-4 border border-ink bg-sheet p-5 sm:p-7 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
         <div className="min-w-0">
-          <h2 className="font-display text-xl font-medium">This is a first look, not a finding</h2>
+          <h2 className="font-display text-xl font-medium">Interpreting the results</h2>
           <p className="mt-1.5 max-w-[70ch] text-[0.925rem] text-soft">
             Strong players on new accounts and short streaks can produce unusual results. The data cannot determine whether someone used outside help. Keep concerns private and use Lichess moderation channels.
           </p>

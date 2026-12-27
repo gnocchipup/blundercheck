@@ -4,17 +4,17 @@ A browser-only review of public rated blitz games. The app compares games with r
 
 ## Try the app
 
-Open `dist/index.html` in a modern browser with an internet connection for Lichess. Enter a Lichess username or profile URL and click **Run check**. The default is 30 games at 100,000 nodes per position. If a browser restricts pages opened from disk, run the Vite preview described below.
+Open `dist/index.html` in a modern browser with an internet connection for Lichess. Enter a Lichess username or profile URL and click **Run check**. The default is 30 qualifying games with a full critical-position review at 40,000 nodes per decision. If a browser restricts pages opened from disk, run the Vite preview described below.
 
-The main result gives average accuracy, game coverage, six separate measures and links to individual games. The peer comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
+**Score** shows the combined percentile and its breakdown. **Positions** shows the critical choices and board. **Games** shows average accuracy, game coverage, six separate measures and links to individual games. The general game comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
 
 ## Review critical positions
 
-1. Under **Critical positions**, choose the sample or **Review all**. The sample takes up to four evenly spaced decisions per game. The full review uses every eligible decision, including positions from games already analysed by Lichess.
-2. **Peer comparison** uses Stockfish 19 lite with up to three lines and a fixed 40,000 nodes per decision, matching the separate reference study. With Standard or Deep selected you can switch to **Deeper review** at your chosen budget. Deeper lines are for exploration only. The browser caches completed searches separately by node budget when local storage is available.
+1. **Run check** evaluates games and automatically reviews every eligible decision. In **Analysis options**, you can also include the most recent 20–50 games. The Positions and Games tabs then let you inspect the recent games or the scored set when they differ.
+2. The review uses Stockfish 19 lite with up to three lines and a fixed 40,000 nodes per decision, matching the separate reference study. With Standard or Deep selected you can switch to **Deeper review** at your chosen budget. Deeper lines are for exploration only. The browser caches completed searches separately by node budget when local storage is available.
 3. The board lists the largest gaps first. Choose a move to highlight its source and destination, use **Next** to browse, or open the original position on Lichess. **Include recaptures and smaller gaps** shows the rest of the reviewed decisions.
 
-A decision is eligible after move 8 when the evaluation before the move gives a win chance strictly between 15% and 85% and there are at least two legal options. Selection does not use whether the player made a mistake. A critical position has a gap of at least 10 estimated win-probability points between the two leading choices at a common completed search depth. The 10-point cutoff and four-position sample are practical defaults in `src/lib/critical.ts`.
+A decision is eligible after move 8 when the evaluation before the move gives a win chance strictly between 15% and 85% and there are at least two legal options. Selection does not use whether the player made a mistake. A critical position has a gap of at least 10 estimated win-probability points between the two leading choices at a common completed search depth. The 10-point cutoff is defined in `src/lib/critical.ts`.
 
 When the previous move captured and the best line captures back on its destination square, the decision is excluded regardless of what the player did. The same rule applies to model training, testing and live reviews. Other large gaps can still arise in obvious positions.
 
@@ -35,8 +35,8 @@ The critical Z score is `(hits − Σp) / √Σ[p(1−p)]`. The upper tail comes
 1. Open **Player study**. Choose one rating band and **Pilot · 1**, then **Start study**. The default all-band pilot targets nine accounts.
 2. Extend to 50 or 100 players per band with **Resume study**. The full target is 900 accounts × 30 player-games. Keep the tab open while running. CPU time and Lichess limits can stretch this over many hours. Pause and resume in the same browser on the same site. Each completed account is saved. An interrupted account is retried with the recent engine cache.
 3. Use **Export anonymous results** for the player summaries without names. The export is for analysis. The local checkpoint also contains public account IDs and the queue, and is specific to this model version. A study run on localhost will not populate GitHub Pages or another browser.
-4. Under **Check a player**, enable **Match the player study**, run the check and choose **Review all**. Both paths take the first 30 usable games from the newest 50 server-analysed rated blitz games, requiring a rating of 800–2599 and excluding bots. Each account is assigned by mean game rating.
-5. A full regular peer review automatically scores those 30 games when available. Otherwise choose **Score 30 matched games** to retrieve and review a separate qualifying set while keeping the original results. “Expected for peers” always uses the bundled position model for the original review. The local player study sets the rank of the combined score on the matched games.
+4. Under **Check a player**, run a check. The score uses the first 30 usable games from the latest 50 server-analysed rated blitz games, requiring a rating of 800–2599 and excluding bots. Each account is assigned by mean game rating. The optional recent game selection does not change this rule.
+5. “Expected for peers” uses the bundled position model. The local player study supplies the average, standard deviation and percentile for each measure. The Score tab shows how the adjusted values and weights produce the combined total, then ranks that total against the calibration players.
 
 The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. Every fifth accepted account per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
 
@@ -77,7 +77,7 @@ The critical study covers 24,160 Stockfish searches on 1,322 rated blitz games i
 | October–November 2025, training | 1,005 | 17,869 | 1,633 | 704 |
 | December 2025, held out | 317 | 6,291 | 578 | 247 |
 
-On the held-out decisions, the model predicted a 66.4% match rate and the observed rate was 66.1%. Brier score (mean squared prediction error, lower is better) was 0.208 with position features versus 0.223 for rating alone. In the 1400–1599 band the model predicted 59.2% and observed 43.5%, a sizeable difference despite the close overall match. The four-position sample contained 127 critical decisions, with 66.7% predicted versus 71.7% observed. Prefer **Review all**.
+On the held-out decisions, the model predicted a 66.4% match rate and the observed rate was 66.1%. Brier score (mean squared prediction error, lower is better) was 0.208 with position features versus 0.223 for rating alone. In the 1400–1599 band the model predicted 59.2% and observed 43.5%, a sizeable difference despite the close overall match. The four-position sample contained 127 critical decisions, with 66.7% predicted versus 71.7% observed. Live checks use the full review.
 
 All slices start at the beginning of the month and include games selected for server analysis. Local evaluations may admit different positions. The comparison has no labels for outside assistance, and the reference represents individual decisions, not the spread of skill across multi-game accounts.
 

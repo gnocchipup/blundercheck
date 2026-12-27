@@ -92,11 +92,21 @@ export function calibrate(members: Member[], band: number, exclude?: string) {
   if (fit.length < MIN_FIT || test.length < MIN_TEST) return { ...counts, rank: null };
   const scales = keys.map(key => {
     const sample = fit.map(m => m[key]);
-    return { key, center: mean(sample), spread: sd(sample) };
+    return { key, center: mean(sample), spread: sd(sample), sample };
   });
   if (scales.some(s => !(s.spread > 0))) return { ...counts, rank: null };
-  const composite = (p: Performance) => scales.reduce((sum, s) =>
-    sum + weights[s.key] * (p[s.key] - s.center) / s.spread, 0);
+  const contribution = (p: Performance, s: typeof scales[number]) =>
+    weights[s.key] * (p[s.key] - s.center) / s.spread;
+  const composite = (p: Performance) => scales.reduce((sum, s) => sum + contribution(p, s), 0);
+  const breakdown = (p: Performance) => ({
+    total: composite(p),
+    components: scales.map(s => ({
+      key: s.key, value: p[s.key], mean: s.center, sd: s.spread,
+      adjusted: (p[s.key] - s.center) / s.spread,
+      percentile: 100 * mean(s.sample.map(v => p[s.key] > v ? 1 : p[s.key] === v ? 0.5 : 0)),
+      weight: weights[s.key], contribution: contribution(p, s),
+    })),
+  });
   const values = fit.map(composite);
   const compare = (p: Performance) => {
     const value = composite(p);
@@ -107,5 +117,5 @@ export function calibrate(members: Member[], band: number, exclude?: string) {
   };
   const rank = (p: Performance) => compare(p).score;
   const ranks = test.map(rank);
-  return { ...counts, rank, compare, testMean: mean(ranks), topDecile: ranks.filter(r => r >= ELEVATED).length };
+  return { ...counts, rank, compare, breakdown, testMean: mean(ranks), topDecile: ranks.filter(r => r >= ELEVATED).length };
 }

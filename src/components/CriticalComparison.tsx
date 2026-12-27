@@ -1,12 +1,11 @@
 import { MAX_RATING, MIN_RATING } from '../lib/criticalFeatures';
 import { MIN_CRITICAL, MIN_GAMES, type compareCritical } from '../lib/criticalPeers';
 import { fmtPct, Notice } from './ui';
-import { sampleValidation } from '../data/critical-reference.json';
 
 type PeerResult = NonNullable<ReturnType<typeof compareCritical>>;
 const signed = (x: number) => (x < -0.0005 ? '−' : x > 0.0005 ? '+' : '') + (Math.abs(x) * 100).toFixed(1);
 
-export function CriticalComparison({ result, canExpand }: { result: PeerResult; canExpand: boolean }) {
+export function CriticalComparison({ result }: { result: PeerResult }) {
   const s = result.summary;
   const limits = result.excluded > 0 && <p className="mt-2 text-sm text-soft">
     Excluded {result.excluded} critical decisions outside supported peer data. The study covers ratings {MIN_RATING}–{MAX_RATING}.
@@ -14,7 +13,6 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
   if (!s) return <div className="mt-5">
     <Notice title="More decisions needed for a peer comparison">
       {result.n} eligible critical moves across {result.games} games. The minimum is {MIN_CRITICAL} across {MIN_GAMES} games.
-      {canExpand ? ' Choose “Review all” to include the remaining positions.' : ' A larger set of games may help.'}
       {limits}
     </Notice>
   </div>;
@@ -33,7 +31,7 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
             </div>
             <div className="h-2.5 bg-rule" aria-hidden><div className={'h-full ' + r.color} style={{ width: r.rate * 100 + '%' }} /></div>
           </div>)}
-          <p className="text-sm text-soft">The bundled model estimates each move from the rating in that game, the engine gap and the position. Your local player study only sets the combined performance rank.</p>
+          <p className="text-sm text-soft">The bundled model estimates each move from the rating in that game, the engine gap and the position. Your local player study supplies the comparison for the adjusted Z and the score.</p>
         </div>
         <div>
           <p className="num text-3xl tracking-tight">{signed(s.difference)} <span className="text-base">percentage points</span></p>
@@ -50,9 +48,6 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
         <p className="mt-1 text-soft">Decisions in a game and across a player’s games can be related. This can make a run look rarer than it is. This estimate cannot tell you whether someone used assistance.</p>
       </div>
       {limits}
-      {canExpand && sampleValidation && <p className="mt-3 text-sm text-soft">
-        Sample review. In testing, sampled positions averaged {fmtPct(sampleValidation.actual,1)} top choices versus {fmtPct(sampleValidation.expected,1)} expected. Use “Review all” for a more reliable comparison.
-      </p>}
     </div>
   );
 }

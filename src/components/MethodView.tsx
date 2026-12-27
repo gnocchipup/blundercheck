@@ -1,4 +1,4 @@
-import { GAP_POINTS, PER_GAME } from '../lib/critical';
+import { GAP_POINTS } from '../lib/critical';
 import { MAX_RATING, MIN_RATING, PEER_NODES } from '../lib/criticalFeatures';
 import { MIN_CRITICAL, MIN_GAMES } from '../lib/criticalPeers';
 import { ExtLink, Sheet } from './ui';
@@ -14,7 +14,7 @@ export function MethodView() {
 
       <Sheet className="space-y-4 p-5 sm:p-8">
         <h2 className="font-display text-2xl font-medium">Comparing games with rating peers</h2>
-        <p>We request the latest 20 to 50 rated blitz games. For standard games with at least 36 half-moves, we use existing Lichess evaluations when available. Otherwise Stockfish 19 lite evaluates positions in this browser. Each player needs ten evaluated moves after move 8 for their game to count.</p>
+        <p>Run check selects 30 qualifying rated blitz games analysed by Lichess. Analysis options can also include the latest 20 to 50 games and use Stockfish 19 lite for missing evaluations. Standard games need at least 36 half-moves and the player needs ten evaluated moves after move 8.</p>
         <p>Each move’s change in estimated win probability gives a move accuracy. We average those values within each game, then average games equally. This can differ from the accuracy shown on Lichess. Errors cost at least 10 win-probability points. A precise move loses under two points in a position with a starting chance strictly between 15% and 85%.</p>
         <p>With ten usable games, we compare performance with players at similar ratings. The markers account for rating at each game and for repeated games by the same player. The account overview uses the sample’s mean rating. A positive marker means higher precision, fewer errors, or less variation. Several measures overlap, so they are shown separately.</p>
         <p>To estimate difficulty we group undecided positions into three tiers using seven features, including the number of legal moves and available captures and checks. The hardest tier requires at least 20 observations for comparison. Several moves can preserve the same evaluation.</p>
@@ -24,7 +24,7 @@ export function MethodView() {
         <p className="label">An extension of the simplified Regan-style approach</p>
         <h2 className="font-display text-2xl font-medium">When did one move stand out?</h2>
         <ol className="list-decimal space-y-3 pl-5">
-          <li>Start from the player’s undecided positions after move 8, excluding forced moves. Divide these into up to {PER_GAME} equal sections per game and take the middle position of each. Select the full review to include every eligible decision instead. Selection is independent of the quality of the move played.</li>
+          <li>Review all the player’s undecided positions after move 8, excluding forced moves. Selection is independent of the quality of the move played.</li>
           <li>Search up to three choices using {PEER_NODES / 1000}k nodes, the same search used for the peer model. Use the last complete set of lines at a common depth. Compare each move from the side to move’s perspective. A deeper review is available separately at higher effort settings.</li>
           <li>Require a gap of at least {GAP_POINTS} estimated win-probability points between the two leading choices. If the opponent just captured and the best move captures back on that square, exclude the position whether the player found the move or missed it. Other easy choices can still qualify.</li>
           <li>Count exact top choices separately. A second choice that gives up only a fraction of a point gets its measured loss. For moves outside the returned lines the exact loss is unknown.</li>
@@ -32,14 +32,14 @@ export function MethodView() {
         <h3 className="font-display text-xl">What would a peer have played?</h3>
         <p>For each critical decision, a logistic model estimates how often a player of that game’s rating would choose the top move. It uses the gap, the leading evaluation, the stage of the game, the number of legal moves and whether the player is in check. It also considers whether the top move gives check, makes a capture or captures the piece that just moved. The player’s actual choice never enters the prediction.</p>
         <p>We add those chances to get the expected count. For example, 60% and 90% together imply 1.5 expected matches in two positions. We divide by the number of decisions for the expected rate. The difference is the player’s actual rate minus that expected rate.</p>
-        <p>We require a completed review with at least {MIN_CRITICAL} supported critical decisions from {MIN_GAMES} games. Only ratings {MIN_RATING}–{MAX_RATING} in bands with at least 50 critical decisions and 20 players qualify. If the sample is short, try the full review. We also recalculate the difference after dropping each game in turn to show how much a single game matters. That range measures sensitivity only.</p>
+        <p>We require a completed review with at least {MIN_CRITICAL} supported critical decisions from {MIN_GAMES} games. Only ratings {MIN_RATING}–{MAX_RATING} in bands with at least 50 critical decisions and 20 players qualify. We also recalculate the difference after dropping each game in turn to show how much a single game matters. That range measures sensitivity only.</p>
         <p>The critical Z score is the number of matches above expectation divided by the square root of the sum of p × (1 − p), where p is each predicted chance. A Poisson-binomial calculation gives the chance of at least as many matches under independent choices. Related moves, repeated games by one player and errors in the model can make this estimate misleading.</p>
         <p>This simplified approach estimates the top choice only. It cannot give a probability for every legal move, an intrinsic rating or a cheating probability. See <a className="underline" href="#study">The study</a> for performance on separate games.</p>
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">
         <h2 className="font-display text-2xl font-medium">How the score and suspicion level work</h2>
-        <p>The bundled model supplies “Expected for peers” for each review. Your local study ranks the combined performance on 30 games. You can choose “Match the player study” before the check or score the matching games after a full peer review.</p>
+        <p>The bundled model supplies “Expected for peers” for each review. Your local study supplies the mean, spread and percentile of each component and the rank of the weighted total. The Score tab shows this calculation automatically after the full review.</p>
         <p>We use the first 30 qualifying games from the last 50 rated blitz games analysed by Lichess, with the player rated 800–2599 and no registered bots. Each account belongs to the band of its mean game rating. These games may differ from a regular check that includes local evaluations.</p>
         <ul className="list-disc space-y-2 pl-5">
           <li>Critical choices (50%) use the critical Z score recalculated across the 30 matched games.</li>

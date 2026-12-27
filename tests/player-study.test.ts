@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ScorePanel, StudyMembers } from '../src/components/PerformanceScore';
+import { PerformanceScore, StudyMembers } from '../src/components/PerformanceScore';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
-import { compareCritical, summarize, summaryForGames } from '../src/lib/criticalPeers';
+import { summarize } from '../src/lib/criticalPeers';
 import { PEER_NODES } from '../src/lib/criticalFeatures';
 import { type Review, type reviewPositions } from '../src/lib/critical';
 import { lichess } from '../src/lib/lichess';
@@ -63,18 +63,19 @@ test('pause survives reload and the resumed pilot matches a full account check',
   assert.equal(saved.members.length, 1);
   t.mock.method(lichess, 'user', async () => ({ id: 'example', username: 'Example' }));
   t.mock.method(lichess, 'games', client.games);
-  const checked = await runCheck('Example', { max: 20, nodes: 100000, matched: true }, () => {}, signal);
+  const stages: string[] = [];
+  const checked = await runCheck('Example', { max: 20, nodes: 100000, matched: true }, p => stages.push(p.stage), signal, null, review);
+  assert.deepEqual([...new Set(stages)], ['profile', 'games', 'review', 'score']);
+  assert.equal(checked.primary, checked.study);
   assert.equal(checked.rows.length, 30);
   assert.equal(checked.fromLichess, 30);
-  await review(checked.candidates, PEER_NODES, signal, (_, results) => {
-    const summary = compareCritical(results, PEER_NODES, true, false)!.summary;
-    const p = performance(checked.rows, summary)!;
-    assert.equal(p.n, 30);
-    assert.equal(p.consistency, 1);
-    assert.deepEqual({ ...p, holdout: false }, saved.members[0]);
-    assert.equal(performance(checked.rows.slice(1), summary), null);
-    assert.equal(performance(checked.rows, null), null);
-  });
+  const summary = checked.study.peers!.summary;
+  const p = performance(checked.rows, summary)!;
+  assert.equal(p.n, 30);
+  assert.equal(p.consistency, 1);
+  assert.deepEqual({ ...p, holdout: false }, saved.members[0]);
+  assert.equal(performance(checked.rows.slice(1), summary), null);
+  assert.equal(performance(checked.rows, null), null);
 });
 
 test('only fit accounts in this band set ranks, excluding the player being checked', () => {
@@ -86,6 +87,12 @@ test('only fit accounts in this band set ranks, excluding the player being check
   assert.ok(result.rank);
   assert.equal(result.rank(members[19]), 48.75);
   assert.deepEqual(result.compare(members[19]), {score:48.75, level:'Low', above:20, tied:1});
+  const breakdown = result.breakdown(members[19]);
+  assert.deepEqual(breakdown.components.map(c => c.weight), [0.5, 0.35, 0.15]);
+  assert.equal(breakdown.components[0].mean, 19.5);
+  assert.equal(breakdown.components[0].percentile, 48.75);
+  assert.equal(breakdown.components.reduce((sum,c) => sum + c.contribution, 0), breakdown.total);
+  assert.ok(breakdown.components.every(c => Math.abs(c.contribution - c.adjusted * c.weight) < 1e-12));
   assert.equal(result.topDecile, 10);
   assert.equal(result.testMean, 100);
   assert.equal(calibrate(members, 4, 'id1').rank, null);
@@ -112,31 +119,63 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   t.mock.method(lichess, 'user', async () => ({ id: 'example', username: 'Example' }));
   t.mock.method(lichess, 'games', async () => exportGames);
   const signal = new AbortController().signal;
-  const checked = await runCheck('Example', {max:40, nodes:100000}, () => {}, signal);
+  const checked = await runCheck('Example', {max:40, nodes:100000}, () => {}, signal, null, review);
   assert.equal(checked.matched, false);
   assert.equal(checked.rows.length, 40);
   const ids = checked.studyRows.map(r => r.g);
-  assert.deepEqual(ids, exportGames.slice(0,30).map(g => g.id));
+  assert.deepEqual(ids, exportGames.slice(0,30).reverse().map(g => g.id));
   const selected = studyGames(exportGames, 'example');
   const comparison = await reviewStudyGames(selected, signal, () => {}, review);
   assert.ok(comparison?.summary);
-  const decisions = [...comparison.decisions, ...exportGames.slice(30).map(g => ({ game:g.id, hit:true, expected:0.1 }))];
-  assert.notEqual(summarize(decisions)?.z, comparison.summary.z);
-  assert.deepEqual(summaryForGames(decisions, ids), comparison.summary);
+  assert.equal(checked.primary.peers?.summary?.n, 40);
+  assert.deepEqual(checked.study.peers?.summary, comparison.summary);
   const p = performance(checked.studyRows, comparison.summary)!;
   const members = Array.from({length:50}, (_,i) => ({
     ...p, id:'other'+i, critical:i - 100, quality:i - 100, consistency:i / 100, holdout:i >= 40,
   }));
   function render(cohort: Member[], rows = checked.studyRows) {
     return renderToStaticMarkup(createElement(StudyMembers.Provider, { value:cohort },
-      createElement(ScorePanel, {rows, decisions, player:'example'})));
+      createElement(PerformanceScore, {rows, summary: checked.study.peers!.summary})));
   }
   const scored = render(members);
   assert.match(scored, /2000–2199/);
-  assert.match(scored, /Suspicion level · <strong[^>]*>High/);
-  assert.match(scored, /40 calibration players/);
+  assert.match(scored, /Suspicion level · experimental/);
+  assert.match(scored, />High<\/h2>/);
+  assert.match(scored, /40<\/strong> calibration players/);
+  assert.match(scored, /Weighted total/);
+  assert.match(scored, /adjusted Z/);
   assert.match(render(members.slice(0,49)), /Suspicion level pending/);
-  assert.match(render(members, checked.studyRows.slice(0,29)), /Score 30 matched games/);
+  assert.match(render(members, checked.studyRows.slice(0,29)), /Suspicion level unavailable/);
+});
+
+test('recent games and the automatic score share one search per position', async t => {
+  t.mock.method(lichess, 'user', async () => ({ id:'example' }));
+  t.mock.method(lichess, 'games', async (_id: string, opts: {analysedOnly?:boolean}) =>
+    opts.analysedOnly ? raw : raw.slice(0,20));
+  let calls = 0;
+  const checked = await runCheck('example', {max:20, nodes:40000}, () => {}, new AbortController().signal, null,
+    async (positions, ...args) => {
+      calls++;
+      assert.equal(positions.length, 300);
+      assert.equal(new Set(positions.map(c => c.game + '/' + c.ply)).size, positions.length);
+      await review(positions, ...args);
+    });
+  assert.equal(calls, 1);
+  assert.equal(checked.primary.reviews.length, 200);
+  assert.equal(checked.study.reviews.length, 300);
+  assert.equal(checked.studyRows.length, 30);
+});
+
+test('a stopped review propagates cancellation and a missing line suppresses scoring', async t => {
+  t.mock.method(lichess, 'user', async () => ({ id:'example' }));
+  t.mock.method(lichess, 'games', async () => raw);
+  const check = (search: typeof reviewPositions) => runCheck('example', {max:30, matched:true, nodes:40000},
+    () => {}, new AbortController().signal, null, search);
+  await assert.rejects(check(async () => {throw new DOMException('Stopped','AbortError');}), {name:'AbortError'});
+  const partial = await check((positions, ...args) => review(positions.slice(1), ...args));
+  assert.ok(partial.reviewError);
+  assert.equal(partial.study.peers, null);
+  assert.equal(partial.study.reviews.length, 299);
 });
 
 test('incomplete engine searches and undersized exports cannot produce a matched score', async () => {

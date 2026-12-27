@@ -132,15 +132,14 @@ test('cancellation flushes a partial batch, and rerunning uses cached evaluation
       throw new DOMException('Aborted','AbortError');
     },
   }));
-  const check = () => runCheck('white',{max:20,nodes:40000},()=>{},new AbortController().signal);
+  const check = () => runCheck('white',{max:20,nodes:40000},()=>{},new AbortController().signal, null, async () => {});
   await assert.rejects(check(), {name:'AbortError'});
   assert.equal(dispose.mock.callCount(), 1);
   assert.equal(cachedEvals([game.id],40000).size, 1);
   const result = await check();
   assert.deepEqual([result.fetched,result.fromCache,result.fromLichess,result.fromEngine,result.tooShort,result.notAnalysed], [3,1,1,0,1,0]);
   assert.equal(create.mock.callCount(), 1);
-  assert.equal(result.sample.length, 8);
-  assert.equal(result.candidates.length, 36);
+  assert.equal(result.primary.positions.length, 36);
 });
 
 test('database fixtures yield legal decisions for both colors without forced moves', () => {

@@ -78,15 +78,8 @@ export function compareCritical(reviews: Review[], nodes: number, complete: bool
     decisions.push({ game:r.candidate.game, hit:r.rank === 1, expected });
   }
   return {
-    probabilities, decisions, excluded, n:decisions.length,
+    probabilities, excluded, n:decisions.length,
     games:new Set(decisions.map(d => d.game)).size,
     summary:summarize(decisions),
   };
-}
-
-// Recompute expectation and variance on the matched games, even when the
-// original review covered more games. Never rescale a 40-game Z to 30 games.
-export function summaryForGames(decisions: Decision[], games: string[]) {
-  const ids = new Set(games);
-  return summarize(decisions.filter(d => ids.has(d.game)));
 }
