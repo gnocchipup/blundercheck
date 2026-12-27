@@ -230,13 +230,13 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   const members = Array.from({length:50}, (_,i) => ({
     ...p, id:'other'+i, critical:i - 100, quality:i - 100, consistency:i / 100, holdout:i >= 40,
   }));
-  const fallback = scoredPositions(checked.study, checked.studyRows, []);
-  assert.equal(fallback.peers?.model, 'v1');
+  const bundled = scoredPositions(checked.study, checked.studyRows, []);
+  assert.equal(bundled.peers?.model, 'v2');
   assert.equal(scoredPositions(checked.study, checked.studyRows, members).peers?.model, 'v2');
   const includesSelf = members.map((m,i) => i ? m : { ...m, id:p.id });
-  assert.equal(scoredPositions(checked.study, checked.studyRows, includesSelf).peers?.model, 'v1');
-  assert.equal(playerScale(members, p, 'v1').source, 'bundled');
-  assert.notEqual(fallback.peers?.summary?.z, checked.study.peers?.summary?.z);
+  assert.equal(scoredPositions(checked.study, checked.studyRows, includesSelf).peers?.model, 'v2');
+  assert.equal(playerScale(includesSelf, p).source, 'bundled');
+  assert.equal(bundled.peers?.summary?.z, checked.study.peers?.summary?.z);
   function render(cohort: Member[], rows = checked.studyRows) {
     return renderToStaticMarkup(createElement(StudyMembers.Provider, { value:cohort },
       createElement(PerformanceScore, {rows, matched: true, matchedCount: rows.length,
@@ -250,7 +250,8 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   assert.match(scored, /Weighted total/);
   assert.match(scored, /adjusted Z/);
   const fresh = render([]);
-  assert.match(fresh, /original model/);
+  assert.match(fresh, /2000–2199 · V2/);
+  assert.doesNotMatch(fresh, /original model/);
   assert.match(fresh, /80<\/strong> players in the bundled study/);
   assert.match(fresh, /Average accuracy/);
   assert.match(fresh, /Best moves in critical positions/);
@@ -325,13 +326,13 @@ test('steady low-quality play does not earn consistency credit and clocks have n
 });
 
 test('anonymous reference covers nine V2 bands without identifiers, pooling or matching the exact same run', () => {
-  assert.equal(bundledPlayers.length, 579);
+  assert.equal(bundledPlayers.length, 650);
   const keys = bundledPlayers.map(m => [m.band, m.critical, m.quality, m.consistency].join('/'));
   assert.equal(new Set(keys).size, bundledPlayers.length);
   for (const band of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
     const scale = calibrate(bundledPlayers, band);
-    assert.equal(!!scale.rank, band !== 6);
-    assert.equal(scale.fit + scale.test, band < 3 ? 100 : band === 6 ? 29 : 50);
+    assert.ok(scale.rank);
+    assert.deepEqual([scale.fit, scale.test], band < 3 || band === 6 ? [80, 20] : [40, 10]);
   }
   const member = bundledPlayers.find(m => m.band === 3 && !m.holdout)!;
   assert.deepEqual(Object.keys(member).sort(), ['band','consistency','critical','holdout','quality']);
@@ -340,9 +341,8 @@ test('anonymous reference covers nine V2 bands without identifiers, pooling or m
   assert.equal(excluded.fit, 39);
   assert.equal(excluded.rank, null);
   assert.ok(playerScale([], {...p, quality: p.quality + 0.1}).rank);
-  assert.equal(playerScale([], {...p, band: 6}).rank, null);
-  assert.equal(legacyPlayers.length, 100);
-  assert.ok(legacyPlayers.every(m => m.band === 6));
-  assert.ok(playerScale([], {...p, band: 6}, 'v1').rank);
+  assert.ok(playerScale([], {...p, band: 6}).rank);
+  assert.equal(legacyPlayers.length, 0);
+  assert.equal(playerScale([], {...p, band: 6}, 'v1').rank, null);
   assert.equal(playerScale([], {...p, band: 3}, 'v1').rank, null);
 });

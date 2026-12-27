@@ -32,9 +32,11 @@ function writePlayers(file: string, studyVersion: string, members: ReferencePlay
 const [, , input, legacy] = process.argv;
 if (!input) throw Error('Pass the V2 player summary file and optionally the original V1 export.');
 const current = readPlayers(input, studyVersion);
-if (legacy) {
-  const old = readPlayers(legacy, legacyVersion);
-  const gaps = BAND_CENTERS.map((_, i) => !calibrate(current,i).rank && !!calibrate(old,i).rank);
+const needsFallback = BAND_CENTERS.map((_, i) => !calibrate(current,i).rank);
+if (legacy || !needsFallback.some(Boolean)) {
+  // A complete V2 reference supersedes all bundled V1 summaries.
+  const old = legacy ? readPlayers(legacy, legacyVersion) : [];
+  const gaps = needsFallback.map((needed, i) => needed && !!calibrate(old,i).rank);
   writePlayers('src/data/player-reference-v1.json', legacyVersion, old.filter(m => gaps[m.band]));
 }
 writePlayers('src/data/player-reference.json', studyVersion, current);

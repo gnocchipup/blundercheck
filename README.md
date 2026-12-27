@@ -40,9 +40,9 @@ The same 40,000-node search supplies both estimates. A cached critical position 
 
 ## Bundled player study
 
-The V2 bundle contains 579 anonymous summaries from 24,596 critical decisions. The 800–1399 range has 100 players per 200-point band. The five bands from 1400 to 2599 outside 2000–2199 have 50 each. At 2000–2199, V2 has 23 comparison and six test players. Until a V2 study qualifies there, scored reviews use the original model with its separate 100-player reference for that band. The 29 V2 players overlap with that reference. Counts across models must never be added.
+The V2 bundle contains 650 anonymous summaries from 27,902 critical decisions. All nine rating bands qualify for V2. Each 200-point band in 800–1399 and the 2000–2199 band has 80 comparison players and 20 test players. Each of the other five bands has 40 comparison players and 10 test players. The bundle no longer needs any V1 player summaries.
 
-On the 5,045 decisions from the 116 reserved players, the original model had a Brier score of 0.2214 and V2 scored 0.2092. V2 predicted 61.2% top choices against 58.9% observed. This checks move prediction. It cannot establish whether a particular high rank is evidence of assistance.
+On the 5,738 decisions from the 130 reserved players, the original model had a Brier score of 0.2194 and V2 scored 0.2063. V2 predicted 62.0% top choices against 59.7% observed. This checks move prediction. It cannot establish whether a particular high rank is evidence of assistance.
 
 A qualifying local study takes priority in its band. Otherwise the app uses the bundled reference where available. The two samples are never pooled. Local comparisons exclude the checked ID. The anonymous comparison excludes matching triples of component values, allowing for rounding. An account with a different set of games may still appear in the bundled sample.
 
@@ -64,18 +64,18 @@ The score combines critical Z (50%), move quality (35%) and the share of games a
 
 Open the updated app in the same browser on the same site. When no V2 checkpoint exists, the app verifies the old critical scores and recomputes them from the saved inputs. It preserves the test split, queue and screened IDs. The older checkpoint stays intact. Resuming saves separately under the V2 version.
 
-Of the 900 original summaries, 579 have complete inputs and 321 predate input collection. For this checkpoint, choose **2000–2199 → Reach 50 (+21) → Add 21 players** to add 17 comparison players and four test players. At exactly 50, excluding the checked player can still leave a group short. **Reach 100 (+71)** fills the band to 100 V2 players. A study from a different site or browser cannot resume from the anonymous bundle.
+Of the 900 original summaries, 579 had complete inputs and 321 predated input collection. The latest export retains those 579 and adds 71 players in 2000–2199, bringing that band to 100. Use one cumulative export for each update to avoid double counting. At exactly 50 players in a band, excluding the checked player can still leave a group short. A study from a different site or browser cannot resume from the anonymous bundle.
 
 Newly collected players also keep the inputs for each supported decision in the local checkpoint. Under **Player study → Reusing a study with a new model**, choose **Export model inputs**. This separate export includes only players with complete inputs. It groups decisions by player and local game number and contains ratings, numeric board and search features, and top-choice outcomes. It omits names, game IDs, moves and PGNs. Treat it as more detailed than the summary export.
 
 To try new coefficients using the same inputs and selection rules, run the following command with a new output filename.
 
 ```sh
-node --import tsx scripts/rescore-players.ts path/to/blundercheck-inputs-579.json players-v2.json
-node --import tsx scripts/bundle-players.ts players-v2.json path/to/blundercheck-players-900.json
+node --import tsx scripts/rescore-players.ts path/to/blundercheck-inputs-650.json players-v2.json
+node --import tsx scripts/bundle-players.ts players-v2.json
 ```
 
-The first command verifies each source score and recomputes it with V2, preserving quality, consistency, band and test assignment. The second rebuilds both references, keeping the models separate. No games are downloaded and no engine runs. Changes to the engine budget, eligibility rules or required inputs may need new searches.
+The first command verifies each source score and recomputes it with V2, preserving quality, consistency, band and test assignment. The second rebuilds the reference and clears the V1 fallback once all bands qualify for V2. No games are downloaded and no engine runs. Changes to the engine budget, eligibility rules or required inputs may need new searches.
 
 The Overview highlights above typical performance from the 90th percentile and unusually strong performance from the 95th. These provisional descriptions cannot give the probability of outside assistance. The independent-move tail probability does not affect the rank.
 
