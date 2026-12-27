@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { PerformanceScore } from './PerformanceScore';
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { scoredPositions } from '../lib/playerReference';
+import { PerformanceScore, StudyMembers } from './PerformanceScore';
 import { GameIndicators, ScoreIndicators } from './Indicators';
 import { STUDY_GAMES } from '../lib/performance';
 import { CriticalPanel } from './CriticalPanel';
@@ -325,11 +326,13 @@ function ResultView({ result, base, onRetry }: { result: CheckResult; base: Base
   const study = dataset === 'study';
   const hasMatched = result.matched || (!result.studyError && studyRows.length === STUDY_GAMES);
   const shown = study ? studyRows : rows;
-  const positions = study ? result.study : result.primary;
+  const members = useContext(StudyMembers);
+  const scored = useMemo(() => scoredPositions(result.study, studyRows, members), [result.study, studyRows, members]);
+  const positions = study || (hasMatched && !separate) ? scored : result.primary;
   // The Overview always describes the scored set if available. Browsing recent
   // games should neither change that summary nor reset an ongoing deeper search.
   const overviewRows = separate ? studyRows : rows;
-  const overviewPositions = separate ? result.study : result.primary;
+  const overviewPositions = hasMatched ? scored : result.primary;
   const overviewComparison = useMemo(() => overviewRows.length >= 10 && !bot ? comparePlayer(base, overviewRows) : null,
     [base, overviewRows, bot]);
   const comparison = useMemo(() => shown === overviewRows ? overviewComparison :
@@ -404,10 +407,10 @@ function ResultView({ result, base, onRetry }: { result: CheckResult; base: Base
         { value: 'primary', label: 'Recent · ' + rows.length }, { value: 'study', label: 'Scored · ' + studyRows.length },
       ]} />}
       <div role="tabpanel" id="panel-Positions" aria-labelledby="tab-Positions" hidden={tab !== 'Positions'}>
-        <CriticalPanel key={dataset} data={positions} effort={result.nodes} rows={shown} />
+        <CriticalPanel key={dataset + positions.peers?.model} data={positions} effort={result.nodes} rows={shown} />
       </div>
       <div role="tabpanel" id="panel-Games" aria-labelledby="tab-Games" hidden={tab !== 'Games'} className="space-y-6">
-        <GameDetails result={result} rows={shown} study={study} matched={hasMatched && shown === overviewRows} comparison={comparison} base={base} />
+        <GameDetails result={{ ...result, study:scored }} rows={shown} study={study} matched={hasMatched && shown === overviewRows} comparison={comparison} base={base} />
       </div>
     </>
   );

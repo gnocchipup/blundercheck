@@ -4,12 +4,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Chess } from 'chess.js';
 import { rescore } from '../scripts/rescore-players';
-import { experimentalMatch } from '../src/lib/experimental';
+import { expectedMatch } from '../src/lib/criticalPeers';
 import { PerformanceScore, StudyMembers } from '../src/components/PerformanceScore';
+import { PlayerStudyView } from '../src/components/PlayerStudyView';
 import { ScoreIndicators } from '../src/components/Indicators';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
-import { bundledPlayers, playerScale } from '../src/lib/playerReference';
+import { bundledPlayers, legacyPlayers, playerScale, scoredPositions } from '../src/lib/playerReference';
 import { comparePlayer } from '../src/lib/baseline';
 import { qualityBaseline } from '../src/lib/performance';
 import { summarize } from '../src/lib/criticalPeers';
@@ -17,7 +18,8 @@ import { PEER_NODES } from '../src/lib/criticalFeatures';
 import { describe, type Review, type reviewPositions } from '../src/lib/critical';
 import { lichess } from '../src/lib/lichess';
 import { calibrate, performance, studyGames, studyRequest, performanceLevel, type Member } from '../src/lib/performance';
-import { emptyStudy, modelExport, playerExport, remaining, reviewStudyGames, runPlayerStudy, studyVersion } from '../src/lib/playerStudy';
+import { legacyVersion } from '../src/lib/studyReplay';
+import { bandTarget, emptyStudy, migrateStudy, nextIsTest, modelExport, playerExport, remaining, reviewStudyGames, runPlayerStudy, studyVersion } from '../src/lib/playerStudy';
 
 const moves = games[0].moves.slice(0, 36);
 const raw = Array.from({ length: 32 }, (_, i) => ({
@@ -28,7 +30,8 @@ const review: typeof reviewPositions = async (positions, nodes, _signal, progres
   assert.equal(nodes, PEER_NODES);
   const results: Review[] = positions.map((candidate, i) => ({
     candidate, depth: 12, gap: 20, critical: i % 10 === 0, recapture: false, rank: i % 30 ? 1 : 2,
-    lines: [{ move: candidate.played, san: candidate.san, cp: 0, win: 50 }],
+    search:{ first:1, stable:4, changes:2 },
+    lines: [{ move: candidate.played, san: candidate.san, cp: 250, win: 70 }, {move:'a1a2',san:'Ra2',cp:0,win:50}],
   }));
   progress(results.length, results);
 };
@@ -80,7 +83,8 @@ test('pause survives reload and the resumed pilot matches a full account check',
   const p = performance(checked.rows, summary)!;
   assert.equal(p.n, 30);
   assert.equal(p.consistency, 1);
-  assert.deepEqual({ ...p, holdout: false }, saved.members[0]);
+  assert.deepEqual({ ...p, holdout: false }, { ...playerExport(saved).members[0], id:'example' });
+  assert.equal(saved.members[0].inputsV2?.length, p.n);
   assert.equal(performance(checked.rows.slice(1), summary), null);
   assert.equal(performance(checked.rows, null), null);
 });
@@ -143,14 +147,59 @@ test('new studies can replay complete players without names, IDs or a second eng
   assert.equal(input.members.length, 1);
   assert.doesNotMatch(JSON.stringify(input), /fixture|example|opponent|legacy|startpos/i);
   const computed = rescore(input);
-  assert.notEqual(computed.studyVersion, studyVersion);
+  assert.equal(computed.studyVersion, studyVersion);
   assert.equal(computed.members[0].critical, summarize(direct.map(r => ({
-    game:r.candidate.game, hit:r.rank === 1, expected:experimentalMatch(r)!,
+    game:r.candidate.game, hit:r.rank === 1, expected:expectedMatch(r)!,
   })))!.z);
   assert.equal(computed.members[0].quality, original.members[0].quality);
   assert.equal(computed.members[0].consistency, original.members[0].consistency);
+  const previous = summarize(direct.map(r => ({
+    game:r.candidate.game, hit:r.rank === 1, expected:expectedMatch(r,'v1')!,
+  })), 'v1')!;
+  const old = structuredClone(saved);
+  old.members[0].critical = previous.z;
+  old.members[0].expected = previous.expected;
+  const migrated = migrateStudy(old);
+  assert.deepEqual(migrated.members, [saved.members[0]]);
+  assert.deepEqual(migrated.tried, ['example','legacy']);
+  assert.equal(migrated.legacyOnly, 1);
+  assert.equal(old.members[0].critical, previous.z);
+  const v1 = { ...input, sourceVersion:legacyVersion, members:[{...input.members[0],critical:previous.z}] };
+  assert.deepEqual(rescore(v1), computed);
+  v1.members[0].critical++;
+  assert.throws(() => rescore(v1), /do not reproduce/);
   input.members[0].decisions.pop();
   assert.throws(() => rescore(input), /Invalid player summary/);
+});
+
+test('the 29 migrated players reach 40 fit and 10 test after 21 new players', () => {
+  let held = 6;
+  for (let count = 29; count < 50; count++) held += +nextIsTest(count,held);
+  assert.equal(held, 10);
+  assert.equal(nextIsTest(4,0), true);
+  assert.equal(nextIsTest(29,6), false);
+});
+
+test('single-band additions show the increment, preserve a paused goal and can go beyond 100', () => {
+  const study = { ...emptyStudy(), focus:6, target:50, legacyOnly:321 };
+  const member = (i:number): Member => ({
+    id:'sample' + i, band:6, holdout:i % 5 === 0, critical:i/50, quality:i/10,
+    consistency:i/100, n:30, hits:16, expected:15,
+  });
+  study.members = Array.from({length:29}, (_,i) => member(i));
+  const render = () => renderToStaticMarkup(createElement(PlayerStudyView, {study, onChange:() => {}}));
+  const html = render();
+  assert.match(html, /Add 21 players/);
+  assert.match(html, /Reach 100 \(\+71\)/);
+  assert.match(html, /630 player-games remaining/);
+  assert.equal(bandTarget({...study, focus:-1, target:100}, 6), 50);
+  study.members.push(member(29));
+  assert.equal(bandTarget(study,6), 50);
+  assert.match(render(), /Add 20 players/);
+  study.members = Array.from({length:100}, (_,i) => member(i));
+  study.target = 100;
+  assert.equal(bandTarget(study,6), 101);
+  assert.match(render(), /Add 1 player/);
 });
 
 test('performance descriptions use the combined percentile with inclusive review thresholds', () => {
@@ -181,20 +230,28 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   const members = Array.from({length:50}, (_,i) => ({
     ...p, id:'other'+i, critical:i - 100, quality:i - 100, consistency:i / 100, holdout:i >= 40,
   }));
+  const fallback = scoredPositions(checked.study, checked.studyRows, []);
+  assert.equal(fallback.peers?.model, 'v1');
+  assert.equal(scoredPositions(checked.study, checked.studyRows, members).peers?.model, 'v2');
+  const includesSelf = members.map((m,i) => i ? m : { ...m, id:p.id });
+  assert.equal(scoredPositions(checked.study, checked.studyRows, includesSelf).peers?.model, 'v1');
+  assert.equal(playerScale(members, p, 'v1').source, 'bundled');
+  assert.notEqual(fallback.peers?.summary?.z, checked.study.peers?.summary?.z);
   function render(cohort: Member[], rows = checked.studyRows) {
     return renderToStaticMarkup(createElement(StudyMembers.Provider, { value:cohort },
       createElement(PerformanceScore, {rows, matched: true, matchedCount: rows.length,
-        comparison: comparePlayer(qualityBaseline(), rows), summary: checked.study.peers!.summary})));
+        comparison: comparePlayer(qualityBaseline(), rows), summary: scoredPositions(checked.study, rows, cohort).peers!.summary})));
   }
   const scored = render(members);
-  assert.match(scored, /2000–2199/);
+  assert.match(scored, /2000–2199 · V2/);
   assert.match(scored, /Unusually strong performance/);
   assert.match(scored, /40<\/strong> players in the local study/);
   assert.match(scored, /<details[^>]*><summary[^>]*>How the performance rank was calculated/);
   assert.match(scored, /Weighted total/);
   assert.match(scored, /adjusted Z/);
   const fresh = render([]);
-  assert.match(fresh, /57<\/strong> players in the bundled study/);
+  assert.match(fresh, /original model/);
+  assert.match(fresh, /80<\/strong> players in the bundled study/);
   assert.match(fresh, /Average accuracy/);
   assert.match(fresh, /Best moves in critical positions/);
   assert.doesNotMatch(fresh, /Suspicion/);
@@ -206,16 +263,16 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   const uncovered = render([], checked.studyRows.map(r => ({...r, r: 1250})));
   assert.match(uncovered, /1200–1399/);
   assert.match(uncovered, /Average accuracy/);
-  assert.doesNotMatch(uncovered, /Weighted total/);
+  assert.match(uncovered, /Weighted total/);
   const graphs = (matched: boolean, cohort = members) => renderToStaticMarkup(
     createElement(StudyMembers.Provider, { value:cohort },
-      createElement(ScoreIndicators, {rows: checked.studyRows, summary: comparison.summary, matched})));
+      createElement(ScoreIndicators, {rows: checked.studyRows, summary: scoredPositions(checked.study, checked.studyRows, cohort).peers!.summary, matched})));
   const charts = graphs(true);
   for (const label of ['Critical choices · 50%', 'Move quality · 35%', 'Games above average · 15%',
     'Move accuracy', 'Precision', 'Error rate', 'Average centipawn loss']) assert.ok(charts.includes(label));
   assert.doesNotMatch(charts, /Precision in difficult positions|Variation across games|Move time variation/);
   assert.doesNotMatch(graphs(false), /Percentile|Critical choices · 50%/);
-  assert.match(graphs(true, []), /57 bundled study players/);
+  assert.match(graphs(true, []), /80 bundled study players/);
   assert.match(graphs(true, members.slice(0,49)), /Critical choices · 50%/);
 });
 
@@ -267,14 +324,14 @@ test('steady low-quality play does not earn consistency credit and clocks have n
   assert.deepEqual(performance(rows.map(r => ({ ...r, tcv: 100 })), s), p);
 });
 
-test('anonymous reference covers six bands without identifiers, pooling or matching the exact same run', () => {
-  assert.equal(bundledPlayers.length, 321);
+test('anonymous reference covers nine V2 bands without identifiers, pooling or matching the exact same run', () => {
+  assert.equal(bundledPlayers.length, 579);
   const keys = bundledPlayers.map(m => [m.band, m.critical, m.quality, m.consistency].join('/'));
   assert.equal(new Set(keys).size, bundledPlayers.length);
-  for (const band of [3, 4, 5, 6, 7, 8]) {
+  for (const band of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
     const scale = calibrate(bundledPlayers, band);
-    assert.ok(scale.rank);
-    assert.equal(scale.fit + scale.test, band === 6 ? 71 : 50);
+    assert.equal(!!scale.rank, band !== 6);
+    assert.equal(scale.fit + scale.test, band < 3 ? 100 : band === 6 ? 29 : 50);
   }
   const member = bundledPlayers.find(m => m.band === 3 && !m.holdout)!;
   assert.deepEqual(Object.keys(member).sort(), ['band','consistency','critical','holdout','quality']);
@@ -283,5 +340,9 @@ test('anonymous reference covers six bands without identifiers, pooling or match
   assert.equal(excluded.fit, 39);
   assert.equal(excluded.rank, null);
   assert.ok(playerScale([], {...p, quality: p.quality + 0.1}).rank);
-  assert.equal(playerScale([], {...p, band: 2}).rank, null);
+  assert.equal(playerScale([], {...p, band: 6}).rank, null);
+  assert.equal(legacyPlayers.length, 100);
+  assert.ok(legacyPlayers.every(m => m.band === 6));
+  assert.ok(playerScale([], {...p, band: 6}, 'v1').rank);
+  assert.equal(playerScale([], {...p, band: 3}, 'v1').rank, null);
 });

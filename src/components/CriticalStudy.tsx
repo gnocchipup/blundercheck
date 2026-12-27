@@ -1,14 +1,13 @@
-import data from '../data/critical-reference.json';
-import trial from '../data/critical-reference-v2.json';
+import data from '../data/critical-reference-v2.json';
 import { SectionHead, Sheet, Stat, fmtInt, fmtPct } from './ui';
 
 export function CriticalStudy() {
   const { training, holdout, validation, sampleValidation, spec } = data;
-  const error = (b: typeof trial.bands[number]) => Math.abs(b.validation.expected - b.validation.actual);
-  const largest = trial.bands.reduce((a,b) => error(a) > error(b) ? a : b);
+  const error = (b: typeof data.bands[number]) => Math.abs(b.validation.expected - b.validation.actual);
+  const largest = data.bands.reduce((a,b) => error(a) > error(b) ? a : b);
   return (
     <Sheet className="border-ink p-5 sm:p-8">
-      <SectionHead title="How often peers find the top move" kicker="Critical positions · independent game sample">
+      <SectionHead title="How often peers find the top move" kicker="Critical positions · V2 · independent game sample">
         We ran Stockfish 19 lite at {spec.nodes / 1000}k nodes per decision on public rated blitz games with server evaluations. Each game contributes one player’s moves. Neither player appears in another selected game. October and November 2025 were used for fitting, with December reserved for testing.
       </SectionHead>
       <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -48,16 +47,16 @@ export function CriticalStudy() {
         <p className="mt-3 text-soft">These are slices from the start of each month. Results may differ for other players, local evaluations and other dates. The test measures prediction of moves. It contains no labels for outside assistance.</p>
       </details>
       <details className="mt-5 text-[0.925rem]">
-        <summary className="cursor-pointer font-semibold">How does the experimental model compare?</summary>
-        <p className="mt-3">We trained two models on {fmtInt(trial.training.critical)} critical decisions from {fmtInt(trial.training.games)} games. One uses the original nine features. The other adds information about the board and how Stockfish reached its choice.</p>
-        <p className="mt-3">We tested both alongside the model used for scoring on the same {fmtInt(trial.validation.n)} critical decisions from a separate December sample. Lower Brier scores mean more accurate probabilities.</p>
+        <summary className="cursor-pointer font-semibold">How does V2 compare with the original model?</summary>
+        <p className="mt-3">We trained two models on {fmtInt(data.training.critical)} critical decisions from {fmtInt(data.training.games)} games. One uses the original nine features. The other adds information about the board and how Stockfish reached its choice.</p>
+        <p className="mt-3">We tested both alongside the original model on the same {fmtInt(data.validation.n)} critical decisions from a separate December sample. Lower Brier scores mean more accurate probabilities.</p>
         <div className="mt-3 grid gap-5 md:grid-cols-3">
-          <Stat label="Current model" value={trial.validation.currentBrier.toFixed(4)} sub="Used for scoring" />
-          <Stat label="Original features" value={trial.validation.refitBrier.toFixed(4)} sub="Larger training sample" />
-          <Stat label="Experimental model" value={trial.validation.brier.toFixed(4)} sub="Larger sample and new features" />
+          <Stat label="Original model" value={data.validation.currentBrier.toFixed(4)} sub="Original training sample" />
+          <Stat label="Original features" value={data.validation.refitBrier.toFixed(4)} sub="Larger training sample" />
+          <Stat label="V2 model" value={data.validation.brier.toFixed(4)} sub="Larger sample and new features" />
         </div>
-        <p className="mt-3">The experimental model predicted a {fmtPct(trial.validation.expected,1)} match rate overall. Players found {fmtPct(trial.validation.actual,1)} of the top moves. The largest gap was at {largest.center - 100}–{largest.center + 99}, with {fmtPct(largest.validation.expected,1)} predicted and {fmtPct(largest.validation.actual,1)} observed over {largest.validation.n} moves.</p>
-        <p className="mt-3 text-soft">This tests move predictions only. The player rankings still use the original model.</p>
+        <p className="mt-3">V2 predicted a {fmtPct(data.validation.expected,1)} match rate overall. Players found {fmtPct(data.validation.actual,1)} of the top moves. The largest gap was at {largest.center - 100}–{largest.center + 99}, with {fmtPct(largest.validation.expected,1)} predicted and {fmtPct(largest.validation.actual,1)} observed over {largest.validation.n} moves.</p>
+        <p className="mt-3 text-soft">This tests move predictions only. Each player rank uses a study scored with the same model as the review.</p>
       </details>
     </Sheet>
   );

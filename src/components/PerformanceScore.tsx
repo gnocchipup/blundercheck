@@ -40,7 +40,7 @@ export function PerformanceScore({ rows, summary, comparison, matched, matchedCo
   </Notice>;
 
   const p = matched ? performance(rows, summary) : null;
-  const scale = p && playerScale(members, p);
+  const scale = p && playerScale(members, p, summary?.model);
   const rank = p && scale?.rank ? scale.compare(p) : null;
   const accuracy = comparison?.signals.find(s => s.key === 'acc')?.peer;
   const hard = comparison?.hard;
@@ -53,10 +53,11 @@ export function PerformanceScore({ rows, summary, comparison, matched, matchedCo
   return <Sheet className="border-ink">
     <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1fr_1.1fr] lg:gap-10">
       <div>
-        <p className="label">{rows.length} {matched ? 'qualifying' : 'recent'} {rows.length === 1 ? 'game' : 'games'}{p && ' · Rating ' + ratingBand(p.band)}</p>
+        <p className="label">{rows.length} {matched ? 'qualifying' : 'recent'} {rows.length === 1 ? 'game' : 'games'}{p && ' · Rating ' + ratingBand(p.band)}{summary && (summary.model === 'v1' ? ' · Original model' : ' · V2')}</p>
         <h2 className="mt-2 font-display text-3xl font-medium leading-tight">{rank?.level ??
           (summary ? summary.hits + ' of ' + summary.n + ' critical moves found' : 'Game review')}</h2>
         {scale && rank && <p className="mt-2">This run ranked above <strong>{scale.fit - rank.above - rank.tied} of {scale.fit}</strong> players in the {scale.source} study{rank.tied ? ' and tied with ' + rank.tied : ''}.</p>}
+        {summary?.model === 'v1' && <p className="mt-2 text-sm text-soft">This review uses the original model and its matching study until the rating band has enough V2 players.</p>}
         {summary && <div className="mt-4 border-l-4 border-felt pl-4">
           <p>{finding(summary)}</p>
           {summary.low < 0 && summary.high > 0 && <p className="mt-1 text-sm text-soft">Leaving out one game can change which side of the estimate the player falls on.</p>}

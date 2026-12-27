@@ -1,15 +1,14 @@
-import reference from '../data/critical-reference.json';
-import bundled from '../data/baseline.json';
+import { legacyVersion, replayPlayer, studyVersion, type SavedDecision } from './studyReplay';
+export { studyVersion } from './studyReplay';
 import { BAND_CENTERS, bandOf } from './baseline';
 import { eligiblePositions, reviewPositions, type Review } from './critical';
-import { PEER_NODES, positionInputs, type PositionInputs } from './criticalFeatures';
+import { PEER_NODES, positionInputs } from './criticalFeatures';
 import { compareCritical } from './criticalPeers';
 import { fromLichessJson } from './features';
 import { lichess, LichessError } from './lichess';
-import { inRange, performance, playerBand, ratingBand, STUDY_GAMES, studyGames, studyRequest, weights, type Member } from './performance';
+import { inRange, MIN_FIT, MIN_TEST, performance, playerBand, ratingBand, STUDY_GAMES, studyGames, studyRequest, weights, type Member } from './performance';
 
 type Seed = { id: string; band: number; checked?: boolean };
-export type SavedDecision = [gameNumber: number, hit: number, ...PositionInputs];
 type StudyMember = Member & { inputsV2?: SavedDecision[] };
 export interface PlayerStudy {
   members: StudyMember[];
@@ -17,9 +16,9 @@ export interface PlayerStudy {
   tried: string[];
   target: number;
   focus: number;
+  legacyOnly?: number;
 }
 
-export const studyVersion = ['v1', bundled.meta.generatedAt, ...reference.beta].join('/');
 const key = 'blundercheck.players.' + studyVersion;
 export const emptyStudy = (): PlayerStudy => ({ members: [], queue: [], tried: [], target: 1, focus: -1 });
 
@@ -49,10 +48,37 @@ function saveDecisions(reviews: Iterable<Review>) {
   return decisions;
 }
 
+// Preserve the original checkpoint. A later resume saves under the V2 key.
+// Retain screened IDs so an old player cannot be recruited again.
+export function migrateStudy(old: PlayerStudy): PlayerStudy {
+  const members: StudyMember[] = [];
+  const known = new Set(old.tried);
+  const accepted = new Set<string>();
+  for (const m of old.members) {
+    known.add(m.id);
+    if (!m.inputsV2 || accepted.has(m.id)) continue;
+    try {
+      members.push({ ...m, ...replayPlayer(m, m.inputsV2, legacyVersion) });
+      accepted.add(m.id);
+    } catch { /* Keep unverifiable records in the original checkpoint only. */ }
+  }
+  const queue = old.queue.filter(s => !known.has(s.id)).map(({ id, band }) => ({ id, band }));
+  const migrated = { ...old, members, tried:[...known], queue, legacyOnly:old.members.length - members.length };
+  const minimum = MIN_FIT + MIN_TEST;
+  const short = studyCounts(migrated).flatMap((n,i) => n < minimum ? [i] : []);
+  if (short.length === 1 && migrated.legacyOnly) {
+    migrated.focus = short[0];
+    migrated.target = minimum;
+  }
+  return migrated;
+}
+
 export function loadPlayers(): PlayerStudy {
   try {
-    const s = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (Array.isArray(s?.members) && Array.isArray(s.queue) && Array.isArray(s.tried)) return s;
+    const saved = localStorage.getItem(key);
+    const s = JSON.parse(saved ?? localStorage.getItem('blundercheck.players.' + legacyVersion) ?? 'null');
+    if (Array.isArray(s?.members) && Array.isArray(s.queue) && Array.isArray(s.tried))
+      return saved == null ? migrateStudy(s) : s;
   } catch { /* Storage is checked again before starting. */ }
   return emptyStudy();
 }
@@ -67,6 +93,22 @@ export function savePlayers(s: PlayerStudy) {
 
 export function studyCounts(s: PlayerStudy) {
   return BAND_CENTERS.map((_, band) => s.members.filter(m => m.band === band).length);
+}
+
+// The single-band form asks for an increment. Checkpoints always hold the
+// absolute goal so resuming cannot add the same increment a second time.
+export function bandTarget(study: PlayerStudy, band: number) {
+  const count = studyCounts(study)[band];
+  if (study.focus === band && study.target > count) return study.target;
+  if (!count) return 1;
+  const minimum = MIN_FIT + MIN_TEST;
+  return count < minimum ? minimum : count < 100 ? 100 : count + 1;
+}
+
+// A migrated band can begin partway through a block of five. Keep the
+// existing split and reserve new players only when the test set is short.
+export function nextIsTest(count: number, held: number) {
+  return held < Math.floor((count + 1) / 5);
 }
 
 export function remaining(s: PlayerStudy) {
@@ -183,7 +225,10 @@ export async function runPlayerStudy(initial: PlayerStudy, signal: AbortSignal,
       const member = performance(rows, result?.summary ?? null);
       if (member && result) {
         const inputsV2 = saveDecisions(result.probabilities.keys());
-        state.members.push({ ...member, holdout: counts[band] % 5 === 4, ...(inputsV2 && { inputsV2 }) });
+        if (!inputsV2) throw Error('A critical search lacks the depth history needed for V2.');
+        const held = state.members.filter(m => m.band === band && m.holdout).length;
+        const holdout = nextIsTest(counts[band], held);
+        state.members.push({ ...member, holdout, inputsV2 });
       }
     }
     signal.throwIfAborted();

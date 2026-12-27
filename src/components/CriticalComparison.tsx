@@ -23,7 +23,7 @@ export function CriticalComparison({ result }: { result: PeerResult }) {
         <div>
           {[
             { label: 'Player', rate: s.actualRate, count: s.hits, color: 'bg-ink' },
-            { label: 'Expected for peers · bundled model', rate: s.expectedRate, count: s.expected.toFixed(1), color: 'bg-felt' },
+            { label: result.model === 'v1' ? 'Expected for peers · original model' : 'Expected for peers · V2', rate: s.expectedRate, count: s.expected.toFixed(1), color: 'bg-felt' },
           ].map(r => <div key={r.label} className="mb-3">
             <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="font-semibold">{r.label}</span>

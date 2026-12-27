@@ -30,45 +30,52 @@ Historical difficulty tiers use seven board features, with precision defined as 
 
 The critical Z score is `(hits − Σp) / √Σ[p(1−p)]`. The upper tail comes from a Poisson-binomial distribution over the individual match probabilities. Both assume independent decisions with known probabilities. Correlation and prediction error can exaggerate apparent rarity.
 
-### Compare the experimental estimate
+### Compare the two move estimates
 
-In **Positions**, expand **Compare the experimental estimate** on a supported critical move. Both models estimate how often a peer would choose the engine’s first move. Only the original model affects expected totals, difficulty groups, **Most unexpected** and the performance rank.
+**Positions** shows the active model’s estimate. Expand the comparison to see the other model. V2 is the default. A scored review uses one model throughout, including expected totals, difficulty groups, **Most unexpected**, weighted charts and rank.
 
-The experimental model adds squared terms for rating and log legal move count, a quiet-move indicator (neither check nor capture), the counts of other legal captures and checks, and remaining material for both sides. A checking capture counts in both lists. Three more inputs describe how the engine chose its move. They measure the first depth where the final move led, the beginning of its uninterrupted lead, and the number of changes of leader. Depths are relative to the last complete depth. Only complete sets of lines count. A move can lead early, fall behind, then regain the lead.
+V2 adds squared terms for rating and log legal move count, a quiet-move indicator (neither check nor capture), the counts of other legal captures and checks, and remaining material for both sides. A checking capture counts in both lists. Three more inputs describe how the engine chose its move. They measure the first depth where the final move led, the beginning of its uninterrupted lead, and the number of changes of leader. Depths are relative to the last complete depth. Only complete sets of lines count. A move can lead early, fall behind, then regain the lead.
 
-The same 40,000-node search supplies both estimates. A cached critical position from an older build may need one new search to recover the depth history. Incomplete reviews, deeper searches and bot accounts get no experimental estimate.
+The same 40,000-node search supplies both estimates. A cached critical position from an older build may need one new search to recover the depth history. Incomplete reviews, deeper searches and bot accounts get no peer estimate.
 
 ## Bundled player study
 
-The bundled export contains 321 anonymous summaries across all six 200-point bands from 1400 to 2599. The 2000–2199 band includes 71 players. Each other covered band includes 50. A qualifying local study takes priority in its band. Otherwise the app uses the bundled reference where available. The two samples are never pooled. Local comparisons exclude the checked ID. The anonymous comparison excludes matching triples of component values, allowing for rounding. An account with a different set of games may still appear in the bundled sample.
+The V2 bundle contains 579 anonymous summaries from 24,596 critical decisions. The 800–1399 range has 100 players per 200-point band. The five bands from 1400 to 2599 outside 2000–2199 have 50 each. At 2000–2199, V2 has 23 comparison and six test players. Until a V2 study qualifies there, scored reviews use the original model with its separate 100-player reference for that band. The 29 V2 players overlap with that reference. Counts across models must never be added.
 
-To update the bundle, choose **Export anonymous results** on the Player study page. Run `node --import tsx scripts/bundle-players.ts path/to/export.json` using one complete export, then run the tests and rebuild. The script replaces the reference with only the rating band, split and three component values for each player, plus model metadata. Incompatible bundles are ignored.
+On the 5,045 decisions from the 116 reserved players, the original model had a Brier score of 0.2214 and V2 scored 0.2092. V2 predicted 61.2% top choices against 58.9% observed. This checks move prediction. It cannot establish whether a particular high rank is evidence of assistance.
+
+A qualifying local study takes priority in its band. Otherwise the app uses the bundled reference where available. The two samples are never pooled. Local comparisons exclude the checked ID. The anonymous comparison excludes matching triples of component values, allowing for rounding. An account with a different set of games may still appear in the bundled sample.
+
+To update the bundle, choose **Export anonymous results** on the Player study page. Run `node --import tsx scripts/bundle-players.ts path/to/export.json` using one complete V2 export, then run the tests and rebuild. An optional second argument supplies a V1 summary export to refresh only the fallback bands without enough V2 players. The script replaces the reference with only the rating band, split and three component values for each player, plus model metadata. Incompatible bundles are ignored.
 
 ## Run the player study
 
-1. Open **Player study**. Choose one rating band and **Pilot · 1**, then **Start study**. The default all-band pilot targets nine accounts.
-2. Extend to 50 or 100 players per band with **Resume study**. The full target is 900 accounts × 30 player-games. Keep the tab open while running. CPU time and Lichess limits can stretch this over many hours. Pause and resume in the same browser on the same site. Each completed account is saved. An interrupted account is retried with the recent engine cache.
+1. Open **Player study**. Select one rating band and enter the number of new accounts under **Players to add**. Start with one to estimate the time. Use **Reach 50** or **Reach 100** to fill the gap to that total, or enter a custom number even after reaching 100. The **Add** button starts the run for that band only.
+2. For **All nine bands**, choose a total of 1, 50 or 100 per band. Existing V2 players count toward the total. Keep the tab open while running. CPU time and Lichess limits can stretch this over many hours. Pause and resume in the same browser on the same site. Each completed account is saved. The saved target stays fixed, so the Add button shows only how many more players are needed. An interrupted account is retried with the recent engine cache.
 3. Use **Export anonymous results** for the player summaries without names. The export is for analysis. The local checkpoint also contains public account IDs and the queue, and is specific to this model version. A study run on localhost will not populate GitHub Pages or another browser.
 4. Under **Check a player**, run a check. The score uses the first 30 usable games from the latest 50 server-analysed rated blitz games, requiring a rating of 800–2599 and excluding bots. Each account is assigned by mean game rating. The optional recent game selection does not change this rule.
 5. “Expected for peers” uses the bundled position model. The selected player study supplies the average, standard deviation and percentile for each measure. The Overview shows how the adjusted values and weights produce the combined total, then ranks that total against the calibration players.
 
-The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. Every fifth accepted account per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
+The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. One in five accounts per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
 
 The score combines critical Z (50%), move quality (35%) and the share of games above peer-average quality (15%). Quality averages rating-standardised accuracy, precision when available, inverted error rate and inverted centipawn loss within each game using the fixed bundled reference. Games receive equal weight. Timing is descriptive. Each component is standardised using calibration accounts in the same band. The 0–100 score is the empirical percentile of the weighted sum with half credit for ties. The weights are provisional and the components can overlap.
 
 ### Reuse a player study
 
-Keep existing studies for the current ranking. The 321 bundled summaries and older exports lack the position inputs needed to compute a new critical score. Switching the rank to another model would need a matching player reference for both the comparison and test groups.
+Open the updated app in the same browser on the same site. When no V2 checkpoint exists, the app verifies the old critical scores and recomputes them from the saved inputs. It preserves the test split, queue and screened IDs. The older checkpoint stays intact. Resuming saves separately under the V2 version.
+
+Of the 900 original summaries, 579 have complete inputs and 321 predate input collection. For this checkpoint, choose **2000–2199 → Reach 50 (+21) → Add 21 players** to add 17 comparison players and four test players. At exactly 50, excluding the checked player can still leave a group short. **Reach 100 (+71)** fills the band to 100 V2 players. A study from a different site or browser cannot resume from the anonymous bundle.
 
 Newly collected players also keep the inputs for each supported decision in the local checkpoint. Under **Player study → Reusing a study with a new model**, choose **Export model inputs**. This separate export includes only players with complete inputs. It groups decisions by player and local game number and contains ratings, numeric board and search features, and top-choice outcomes. It omits names, game IDs, moves and PGNs. Treat it as more detailed than the summary export.
 
 To try new coefficients using the same inputs and selection rules, run the following command with a new output filename.
 
 ```sh
-node --import tsx scripts/rescore-players.ts path/to/blundercheck-inputs-50.json trial-results.json
+node --import tsx scripts/rescore-players.ts path/to/blundercheck-inputs-579.json players-v2.json
+node --import tsx scripts/bundle-players.ts players-v2.json path/to/blundercheck-players-900.json
 ```
 
-The script first reproduces each original critical score. It then recomputes that component with the experimental model, preserving quality, consistency, band and test assignment. The output has a separate version so the original bundle builder rejects it. No games are downloaded and no engine runs. Changes to the engine budget, eligibility rules or required inputs may need new searches.
+The first command verifies each source score and recomputes it with V2, preserving quality, consistency, band and test assignment. The second rebuilds both references, keeping the models separate. No games are downloaded and no engine runs. Changes to the engine budget, eligibility rules or required inputs may need new searches.
 
 The Overview highlights above typical performance from the 90th percentile and unusually strong performance from the 95th. These provisional descriptions cannot give the probability of outside assistance. The independent-move tail probability does not affect the rank.
 
@@ -96,7 +103,7 @@ npx tsx scripts/test-engine.ts tests/games.json 40000 5 --critical
 
 These small fixtures test the implementation. They cannot validate detection accuracy or estimate typical browser performance.
 
-## Critical-move study
+## Original critical-move study
 
 The critical study covers 24,160 Stockfish searches on 1,322 rated blitz games in the [Lichess open database](https://database.lichess.org/). For each monthly slice the builder takes the first qualifying games up to a cap per 200-point band, assigning one side by game ordinal parity. Games need server evaluations and at least 36 plies. The builder rejects bots and excludes both players from further selection across all months. It caps each band at 60 games per training month and 36 in the test month. Games without critical decisions still count toward the game totals.
 
@@ -109,7 +116,7 @@ On the held-out decisions, the model predicted a 66.4% match rate and the observ
 
 All slices start at the beginning of the month and include games selected for server analysis. Local evaluations may admit different positions. The comparison has no labels for outside assistance, and the reference represents individual decisions, not the spread of skill across multi-game accounts.
 
-Run `npm run critical:fit -- --check` to verify the bundled model from anonymous per-game features and outcomes in `scripts/data/critical-observations.json`. The app ships only the fitted coefficients, search settings and summary statistics from `src/data/critical-reference.json`. Extending the general study in the browser leaves this model unchanged.
+Run `npm run critical:fit -- --check` to verify the original model from anonymous per-game features and outcomes in `scripts/data/critical-observations.json`. The app ships only the fitted coefficients, search settings and summary statistics from `src/data/critical-reference.json`. Extending the general study in the browser leaves this model unchanged.
 
 To repeat the slower engine searches from scratch in PowerShell, use an empty `ref/critical-work` directory. A rerun reuses finished games from that directory. Use a fresh directory if inputs or search code change.
 
@@ -125,19 +132,19 @@ npm test
 npm run build
 ```
 
-## Reproduce the experimental model
+## Reproduce the V2 model
 
 The expanded model trained on 10,633 qualifying decisions from 6,447 October–November games. On 1,452 decisions in 858 December games, it predicted 62.7% top choices against 63.2% observed. The difference was larger for some groups. For example, the 1000–1199 band had 54.0% predicted and 63.0% observed over 165 decisions.
 
 | Model | December Brier score (lower is better) |
 | --- | ---: |
-| Current scoring model | 0.2189 |
+| Original model | 0.2189 |
 | Original nine features with more training games | 0.2153 |
 | Expanded model with the same training games | 0.2047 |
 
 Run `npm run critical:fit:v2 -- --check` to reproduce the coefficients and comparison from `scripts/data/critical-observations-v2.json.gz`. Only the fitted model and diagnostics in `src/data/critical-reference-v2.json` ship in the app. This file is independent of the player study.
 
-The experimental builder uses larger monthly slices with up to 420 games per band in each training month and 100 per band in December. It skips the start of December beyond the original 16 MB test slice. Both players in a selected game are excluded from all later selections in this study. The test compares the deployed model, its original features refitted on the larger sample, and the expanded model on the same decisions. A positive Brier gain means lower prediction error for the expanded model. Standard errors group decisions from a game together. These results concern top choices in this sample and cannot establish detection accuracy.
+The V2 builder uses larger monthly slices with up to 420 games per band in each training month and 100 per band in December. It skips the start of December beyond the original 16 MB test slice. Both players in a selected game are excluded from all later selections in this study. The test compares the original model, its original features refitted on the larger sample, and the expanded model on the same decisions. A positive Brier gain means lower prediction error for the expanded model. Standard errors group decisions from a game together. These results concern top choices in this sample and cannot establish detection accuracy.
 
 To repeat the searches, use the commands below. Checkpoints under `ref/critical-work/v2` allow resuming each month. Keep different search configurations in separate directories.
 

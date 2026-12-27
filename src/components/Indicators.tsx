@@ -112,7 +112,7 @@ export function ScoreIndicators({ rows, summary, matched }: {
   const members = useContext(StudyMembers);
   const inputs = useMemo(() => comparePlayer(qualityBaseline(), rows), [rows]);
   const p = matched ? performance(rows, summary) : null;
-  const scale = p && playerScale(members, p);
+  const scale = p && playerScale(members, p, summary?.model);
   const descriptions = {
     critical: p ? p.hits + ' of ' + p.n + ' best moves found in critical positions, with ' + p.expected.toFixed(1) + ' expected.' : '',
     quality: 'Combines the four measures below, adjusted for the player’s rating in each game.',

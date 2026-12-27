@@ -5,9 +5,8 @@ import { isAbort } from '../lib/lichess';
 import { cn } from '../utils/cn';
 import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
 import { PEER_NODES } from '../lib/criticalFeatures';
-import { experimentalMatch } from '../lib/experimental';
 import { CriticalComparison } from './CriticalComparison';
-import { orderPositions, type PositionOrder } from '../lib/criticalPeers';
+import { expectedMatch, orderPositions, type PeerModel, type PositionOrder } from '../lib/criticalPeers';
 import type { Row } from '../lib/features';
 import type { PositionSet } from '../lib/check';
 
@@ -39,13 +38,14 @@ function Board({ candidate: c, move }: { candidate: Candidate; move: string }) {
   );
 }
 
-function Position({ item, expected }: { item: Review; expected?: number }) {
+function Position({ item, expected, model }: { item: Review; expected?: number; model?: PeerModel }) {
   const { candidate: c, lines, rank } = item;
   const [move, setMove] = useState(c.played);
   const black = c.ply % 2 === 1;
   const number = Math.floor(c.ply / 2) + 1;
   const loss = rank ? lines[0].win - lines[rank - 1].win : null;
-  const alternate = expected == null ? null : experimentalMatch(item);
+  const other = model === 'v1' ? 'v2' : 'v1';
+  const alternate = expected == null ? null : expectedMatch(item, other);
   return (
     <div className="grid gap-6 md:grid-cols-[minmax(220px,340px)_1fr]">
       <Board candidate={c} move={move} />
@@ -58,15 +58,15 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
         </p>
         {item.recapture && <p className="mt-2 text-sm">Excluded from critical positions because the best move recaptures on the same square.</p>}
         {expected != null && <p className="mt-3 border-l-2 border-felt pl-3 text-sm">
-          At rating <strong>{c.rating}</strong>, the model estimates that peers choose <strong>{lines[0].san}</strong> about <strong>{fmtPct(expected)}</strong> of the time in similar positions.
+          At rating <strong>{c.rating}</strong>, the {model === 'v1' ? 'original' : 'V2'} model estimates that peers choose <strong>{lines[0].san}</strong> about <strong>{fmtPct(expected)}</strong> of the time in similar positions.
         </p>}
         {alternate != null && item.search && <details className="mt-3 text-sm">
-          <summary className="cursor-pointer font-semibold">Compare the experimental estimate</summary>
-          <p className="mt-2">The experimental model estimates <strong>{fmtPct(alternate)}</strong> for {lines[0].san}. It also considers other captures and checks, remaining material and how the engine’s search unfolded.</p>
+          <summary className="cursor-pointer font-semibold">Compare with the {other === 'v1' ? 'original' : 'V2'} model</summary>
+          <p className="mt-2">The {other === 'v1' ? 'original' : 'V2'} estimate for {lines[0].san} is <strong>{fmtPct(alternate)}</strong>. V2 also considers alternative captures and checks, remaining material and how the engine’s search unfolded.</p>
           <p className="mt-2 text-soft">{item.search.changes === 0 ? <>{lines[0].san} led at every completed depth.</> : <>
             {lines[0].san} first led at depth {item.search.first} and held the lead from depth {item.search.stable} onward. The top move changed {item.search.changes === 1 ? 'once' : item.search.changes + ' times'}.
           </>}</p>
-          <p className="mt-2 text-soft">Only the original estimate affects the score, difficulty groups and move order.</p>
+          <p className="mt-2 text-soft">This comparison leaves the score, difficulty groups and move order unchanged.</p>
         </details>}
         <p className="label mt-5 mb-2">Highlight a move · estimated win chance for the mover</p>
         {[...lines, ...(rank ? [] : [{ move: c.played, san: c.san, win: null }])].map(l =>
@@ -159,7 +159,7 @@ export function CriticalPanel({ data, effort, rows }: { data: PositionSet; effor
           <Button variant="ghost" className="px-3" disabled={index >= visible.length - 1} onClick={() => setIndex(index + 1)}>Next</Button>
         </div>
       </div>
-      <Position key={item.candidate.game + '/' + item.candidate.ply} item={item} expected={deep ? undefined : data.peers?.probabilities.get(item)} />
+      <Position key={item.candidate.game + '/' + item.candidate.ply} item={item} model={data.peers?.model} expected={deep ? undefined : data.peers?.probabilities.get(item)} />
     </>}
   </Sheet>;
 }

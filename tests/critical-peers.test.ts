@@ -11,7 +11,6 @@ import trial from '../src/data/critical-reference-v2.json';
 import { describe, eligiblePositions, type Review } from '../src/lib/critical';
 import { matchGroups, orderPositions, compareCritical, expectedMatch, summarize, upperTail } from '../src/lib/criticalPeers';
 import { criticalFeatures, experimentalFeatures, EXPERIMENTAL_VARIABLES, PEER_NODES } from '../src/lib/criticalFeatures';
-import { experimentalMatch } from '../src/lib/experimental';
 import type { Game } from '../src/lib/features';
 
 const g = games[1] as Game;
@@ -20,7 +19,7 @@ const black = eligiblePositions(g,false,g.evals!)[0];
 const alternatives = new Chess(white.fen).moves({ verbose:true }).map(m=>m.lan).filter(m=>m!==white.played);
 function choice(rating:number, hit:boolean, game:string, cp=200):Review {
   return describe({ ...white, rating, game, played:hit ? alternatives[0] : white.played }, {
-    depth:10, lines:[{move:alternatives[0],cp},{move:alternatives[1],cp:0},{move:alternatives[2],cp:-20}],
+    depth:10, search:{ first:1, stable:3, changes:2 }, lines:[{move:alternatives[0],cp},{move:alternatives[1],cp:0},{move:alternatives[2],cp:-20}],
   })!;
 }
 const rows = Array.from({length:12}, (_,i) => choice(i<6 ? 1200 : 2250,i<8,'game'+(i%6)));
@@ -42,12 +41,12 @@ test('experimental features measure alternatives before the move and preserve th
     (14-40)/20, 0.2, 0.6, Math.log1p(3)]);
   const missed = { ...r, candidate:{ ...position, played:'g1f1' }, rank:3 };
   assert.deepEqual(x, experimentalFeatures(missed));
-  assert.equal(experimentalMatch(r), experimentalMatch(missed));
-  assert.ok(experimentalMatch(r)! > 0 && experimentalMatch(r)! < 1);
-  assert.equal(experimentalMatch({ ...r, search:undefined }), null);
-  assert.equal(experimentalMatch({ ...r, search:{ ...search, stable:11 } }), null);
-  assert.equal(experimentalMatch({ ...r, critical:false }), null);
-  assert.equal(experimentalMatch({ ...r, candidate:{ ...position, rating:2700 } }), null);
+  assert.equal(expectedMatch(r), expectedMatch(missed));
+  assert.ok(expectedMatch(r)! > 0 && expectedMatch(r)! < 1);
+  assert.equal(expectedMatch({ ...r, search:undefined }), null);
+  assert.equal(expectedMatch({ ...r, search:{ ...search, stable:11 } }), null);
+  assert.equal(expectedMatch({ ...r, critical:false }), null);
+  assert.equal(expectedMatch({ ...r, candidate:{ ...position, rating:2700 } }), null);
 });
 
 test('the separate model only appears for supported standard reviews with search history', () => {
@@ -56,10 +55,12 @@ test('the separate model only appears for supported standard reviews with search
     data:{ positions:[item.candidate], reviews:[item], peers:compareCritical([item], PEER_NODES, complete, false) },
     rows:[], effort:PEER_NODES,
   }));
-  assert.match(render(r, true), /Compare the experimental estimate/);
-  assert.doesNotMatch(render(r, false), /Compare the experimental estimate/);
-  assert.doesNotMatch(render(rows[0], true), /Compare the experimental estimate/);
-  assert.equal(expectedMatch(r), expectedMatch(rows[0]));
+  assert.match(render(r, true), /Compare with the original model/);
+  assert.doesNotMatch(render(r, false), /Compare with the original model/);
+  assert.doesNotMatch(render({...rows[0], search:undefined}, true), /Compare with the original model/);
+  assert.notEqual(expectedMatch(r), expectedMatch(rows[0]));
+  assert.equal(expectedMatch(r, 'v1'), expectedMatch(rows[0], 'v1'));
+  assert.equal(compareCritical([...rows, {...r, search:undefined}], PEER_NODES, true, false), null);
   assert.equal(trial.validation.n, trial.holdout.critical);
   assert.deepEqual(trial.spec.variables, [...EXPERIMENTAL_VARIABLES]);
   assert.equal(trial.training.complete, trial.training.searched);
