@@ -10,6 +10,13 @@ export const studyRequest = { max: 50, analysedOnly: true };
 export const MIN_FIT = 40;
 export const MIN_TEST = 10;
 export const weights = { critical: 0.50, quality: 0.35, consistency: 0.15 };
+// Descriptive cutoffs on the combined player rank. The move-level tail
+// probability is never converted into odds of assistance.
+export const ELEVATED = 90;
+export const HIGH = 95;
+export function suspicionLevel(rank: number) {
+  return rank >= HIGH ? 'High' : rank >= ELEVATED ? 'Elevated' : 'Low';
+}
 const keys = Object.keys(weights) as (keyof typeof weights)[];
 
 export function ratingBand(band: number) {
@@ -91,10 +98,14 @@ export function calibrate(members: Member[], band: number, exclude?: string) {
   const composite = (p: Performance) => scales.reduce((sum, s) =>
     sum + weights[s.key] * (p[s.key] - s.center) / s.spread, 0);
   const values = fit.map(composite);
-  const rank = (p: Performance) => {
+  const compare = (p: Performance) => {
     const value = composite(p);
-    return 100 * mean(values.map(v => value > v ? 1 : value === v ? 0.5 : 0));
+    const above = values.filter(v => v > value).length;
+    const tied = values.filter(v => v === value).length;
+    const score = 100 * (values.length - above - tied / 2) / values.length;
+    return { score, level: suspicionLevel(score), above, tied };
   };
+  const rank = (p: Performance) => compare(p).score;
   const ranks = test.map(rank);
-  return { ...counts, rank, testMean: mean(ranks), topDecile: ranks.filter(r => r >= 90).length };
+  return { ...counts, rank, compare, testMean: mean(ranks), topDecile: ranks.filter(r => r >= ELEVATED).length };
 }

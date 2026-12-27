@@ -50,6 +50,20 @@ type Source = Pick<typeof lichess, 'arenas' | 'arenaResults' | 'games' | 'users'
 type Entry = { username?: string; rating?: number; title?: string };
 type Arena = { id: string; perf?: { key?: string }; variant?: { key?: string }; nbPlayers: number };
 
+// The inline score and the calibration cohort use the same full engine review.
+export async function reviewStudyGames(selected: ReturnType<typeof studyGames>, signal: AbortSignal,
+  progress: (done: number, total: number) => void, review: typeof reviewPositions = reviewPositions) {
+  if (selected.length !== STUDY_GAMES) return null;
+  const positions = selected.flatMap(({game, row}) => eligiblePositions(game, row.color === 'white', game.evals!));
+  let reviews: Review[] = [];
+  await review(positions, PEER_NODES, signal, (done, values) => {
+    reviews = values;
+    if (done % 10 === 0 || done === positions.length) progress(done, positions.length);
+  });
+  signal.throwIfAborted();
+  return compareCritical(reviews, PEER_NODES, reviews.length === positions.length, false);
+}
+
 // Checkpoint a copy before searching a player and after completing one. If the
 // engine stops mid-player, the queue still contains that account on resume.
 export async function runPlayerStudy(initial: PlayerStudy, signal: AbortSignal,
@@ -135,14 +149,9 @@ export async function runPlayerStudy(initial: PlayerStudy, signal: AbortSignal,
     const rows = selected.map(s => s.row);
     const band = playerBand(rows);
     if (rows.length === STUDY_GAMES && wanted(band)) {
-      const positions = selected.flatMap(({game, row}) => eligiblePositions(game, row.color === 'white', game.evals!));
-      let reviews: Review[] = [];
-      await review(positions, PEER_NODES, signal, (done, values) => {
-        reviews = values;
-        if (done % 10 === 0 || done === positions.length) report(ratingBand(band) + ' · ' + done + ' / ' + positions.length + ' positions');
-      });
-      signal.throwIfAborted();
-      const result = compareCritical(reviews, PEER_NODES, reviews.length === positions.length, false);
+      const result = await reviewStudyGames(selected, signal, (done, total) => {
+        report(ratingBand(band) + ' · ' + done + ' / ' + total + ' positions');
+      }, review);
       const member = performance(rows, result?.summary ?? null);
       if (member) state.members.push({ ...member, holdout: counts[band] % 5 === 4 });
     }

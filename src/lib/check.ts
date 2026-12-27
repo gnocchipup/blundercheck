@@ -34,6 +34,7 @@ export interface CheckProgress {
 
 export interface CheckResult {
   matched: boolean;
+  studyRows: Row[];
   profile: ProfileInfo;
   /** The suspect's rows, oldest game first. */
   rows: Row[];
@@ -83,7 +84,10 @@ export async function runCheck(
   report({ stage: 'games' });
   const matched = !!opts.matched;
   const raw = await lichess.games(profile.id, matched ? studyRequest : { max: opts.max }, signal);
-  const games = matched ? studyGames(raw, profile.id).map(s => s.game)
+  // A regular export is also newest first. If it already covers the first
+  // 30 qualifying analysed games we can reuse that exact slice for scoring.
+  const selected = studyGames(raw, profile.id);
+  const games = matched ? selected.map(s => s.game)
     : raw.map(fromLichessJson).filter((g): g is Game => g != null);
   const isSuspect = (r: Row) => r.p === profile.id;
 
@@ -174,5 +178,5 @@ export async function runCheck(
   const notAnalysed = raw.length - rows.length - tooShort;
   report({ stage: 'score' });
   rows.sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
-  return { matched, profile, rows, candidates, sample, fetched: raw.length, fromLichess, fromCache, fromEngine, tooShort, notAnalysed, engineError, nodes: opts.nodes, at: Date.now() };
+  return { matched, studyRows: selected.map(s => s.row), profile, rows, candidates, sample, fetched: raw.length, fromLichess, fromCache, fromEngine, tooShort, notAnalysed, engineError, nodes: opts.nodes, at: Date.now() };
 }

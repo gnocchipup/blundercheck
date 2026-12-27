@@ -233,7 +233,7 @@ export function CheckView({ base, baselineGames }: { base: Baseline; baselineGam
           )}
           <label className="mt-4 flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" className="accent-ink" checked={matched} disabled={busy} onChange={e => setMatched(e.target.checked)} />
-            Match the player study for a performance score
+            Match the player study for a suspicion level
           </label>
           {matched ? <p className="mt-2 text-sm text-soft">Uses 30 qualifying games from the last 50 analysed by Lichess. Choose “Review all” after the check. A percentile requires enough local <a className="underline" href="#players">study players</a> in this band.</p> :
           <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">
@@ -366,14 +366,16 @@ function ResultView({ result, comparison, base }: { result: CheckResult; compari
           </div>
           {rows.length > 0 && <div className="min-w-0"><h3 className="mb-3 font-semibold">Accuracy by game</h3><GameStrip rows={rows} peer={comparison ? peer(base, avgRating, 'acc') : null} /></div>}
         </div>
-        {profile.title !== 'BOT' && rows.length < 20 && <div className="mt-5">
+        {profile.title !== 'BOT' && result.matched && rows.length < 30 ? <div className="mt-5">
+          <Notice title="Suspicion level unavailable">Found {rows.length} qualifying games in this account’s latest Lichess analyses. A matched score requires 30.</Notice>
+        </div> : profile.title !== 'BOT' && rows.length < 20 && <div className="mt-5">
           <Notice tone="warn" title={rows.length < 10 ? 'Too few games for a peer comparison' : 'Small sample'}>
             {!result.fetched ? 'No rated blitz games were returned.' : rows.length < 10 ? 'At least 10 usable games are needed. Try a larger sample.' : 'A short streak can shift these results. Consider checking 40 or 50 games.'}
           </Notice>
         </div>}
       </Sheet>
 
-      {rows.length > 0 && <CriticalPanel studyRows={result.matched ? rows : undefined} sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
+      {rows.length > 0 && <CriticalPanel studyRows={result.studyRows} matched={result.matched} player={profile.id} sample={result.sample} positions={result.candidates} nodes={result.nodes} bot={profile.title === 'BOT'} />}
       {comparison && (
         <Sheet className="p-5 sm:p-8">
           <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>

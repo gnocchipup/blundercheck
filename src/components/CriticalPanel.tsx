@@ -7,7 +7,7 @@ import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
 import { PEER_NODES } from '../lib/criticalFeatures';
 import { compareCritical } from '../lib/criticalPeers';
 import { CriticalComparison } from './CriticalComparison';
-import { PerformanceScore } from './PerformanceScore';
+import { ScorePanel } from './PerformanceScore';
 import type { Row } from '../lib/features';
 import { STUDY_GAMES } from '../lib/performance';
 
@@ -71,9 +71,12 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
   );
 }
 
-export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows }: { sample: Candidate[]; positions: Candidate[]; nodes: number; bot: boolean; studyRows?: Row[] }) {
+export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows, matched, player }: {
+  sample: Candidate[]; positions: Candidate[]; nodes: number; bot: boolean;
+  studyRows: Row[]; matched: boolean; player: string;
+}) {
   const [nodes, setNodes] = useState<number>(bot ? effort : PEER_NODES);
-  const [full, setFull] = useState(!!studyRows);
+  const [full, setFull] = useState(matched);
   const candidates = full ? positions : sample;
   const [reviews, setReviews] = useState<Review[]>([]);
   const [done, setDone] = useState(0);
@@ -89,7 +92,7 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows
     setNodes(next);
     setReviews([]);
     setIndex(0);
-    setFull(!!studyRows);
+    setFull(matched);
     setAll(false);
     setDone(0);
     setMessage('');
@@ -140,7 +143,7 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows
         </div>}
       {running && <progress aria-label="Position review progress" className="mt-3 w-full accent-ink" value={done} max={candidates.length} />}
       {message && <div className="mt-4"><Notice>{message}</Notice></div>}
-      {studyRows && studyRows.length < STUDY_GAMES && <p className="mt-3 text-sm">Only {studyRows.length} qualifying games. The combined score needs {STUDY_GAMES}.</p>}
+      {peers && !full && positions.length > sample.length && <p className="mt-3 text-sm">Choose “Review all” for a suspicion level based on the local player study.</p>}
       {!running && done > reviews.length && <p className="mt-3 text-sm">{done - reviews.length} positions lacked complete lines. Peer comparison requires a complete review.</p>}
       {!running && item && <>
         {!critical.length && <p className="mt-4 text-sm text-soft">No reviewed position qualified. Showing the largest gaps available.</p>}
@@ -149,8 +152,9 @@ export function CriticalPanel({ sample, positions, nodes: effort, bot, studyRows
           <Stat label="Top choice in critical positions" value={critical.length ? critical.filter(x => x.rank === 1).length + ' / ' + critical.length : '—'} sub="Exact move matches" />
           <Stat label="Games reviewed" value={new Set(reviews.map(r => r.candidate.game)).size} sub={done < candidates.length ? "Partial review" : full || positions.length === sample.length ? "All eligible decisions processed" : "Sampled decisions only"} />
         </div>
-        {studyRows && peers && full && <PerformanceScore rows={studyRows} summary={peers.summary} />}
         {peers && <CriticalComparison result={peers} canExpand={!full && positions.length > sample.length} />}
+        {peers && (full || positions.length === sample.length) && (!matched || studyRows.length === STUDY_GAMES) &&
+          <ScorePanel player={player} rows={studyRows} decisions={peers.decisions} />}
         <div className="my-5 flex flex-wrap items-center justify-between gap-2 border-y border-rule py-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-ink" checked={all || !critical.length} disabled={!critical.length}
             onChange={e => { setAll(e.target.checked); setIndex(0); }} /> Include recaptures and smaller gaps</label>

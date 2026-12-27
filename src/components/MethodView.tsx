@@ -38,15 +38,17 @@ export function MethodView() {
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">
-        <h2 className="font-display text-2xl font-medium">How the performance anomaly score works</h2>
-        <p>Choose “Match the player study” and run a full peer review. We use the first 30 qualifying games from the last 50 rated blitz games analysed by Lichess, with the player rated 800–2599 and no registered bots. Each account belongs to the band of its mean game rating.</p>
+        <h2 className="font-display text-2xl font-medium">How the score and suspicion level work</h2>
+        <p>The bundled model supplies “Expected for peers” for each review. Your local study ranks the combined performance on 30 games. You can choose “Match the player study” before the check or score the matching games after a full peer review.</p>
+        <p>We use the first 30 qualifying games from the last 50 rated blitz games analysed by Lichess, with the player rated 800–2599 and no registered bots. Each account belongs to the band of its mean game rating. These games may differ from a regular check that includes local evaluations.</p>
         <ul className="list-disc space-y-2 pl-5">
-          <li>Critical choices (50%) use the critical Z score across the whole review.</li>
+          <li>Critical choices (50%) use the critical Z score recalculated across the 30 matched games.</li>
           <li>Move quality (35%) averages rating-adjusted accuracy, precision when available, and the negatives of error rate and centipawn loss. We standardise each measure against the fixed game reference and give each game equal weight.</li>
           <li>Consistency (15%) counts the share of games with above-average quality. Steady weak play earns no extra credit. Timing has no weight.</li>
         </ul>
         <p>We standardise the three measures against calibration players in the same band and rank the weighted sum against their sums. A score of 90 means the combined value outranks about 90% of those players. Ties count half. The weights are experimental and the measures can still overlap.</p>
-        <p>The <a href="#players" className="underline">player study</a> reserves every fifth account per band to check the rankings. We exclude the checked account and require at least 40 remaining calibration players and 10 held out. These are minimum sample sizes. A high rank alone cannot show why someone performed well.</p>
+        <p>The suspicion level is a prompt for review. Low means a rank below 90, Elevated starts at 90 and High starts at 95. These provisional cutoffs describe unusual performance. They have no measured accuracy for detecting assistance.</p>
+        <p>The <a href="#players" className="underline">player study</a> reserves every fifth account per band to check the rankings. We exclude the checked account and require at least 40 remaining calibration players and 10 held out. With 40 calibration players, each one represents 2.5 percentile points. A high rank alone cannot show why someone performed well.</p>
       </Sheet>
 
       <Sheet className="space-y-4 p-5 sm:p-8">

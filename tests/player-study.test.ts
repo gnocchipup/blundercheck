@@ -1,13 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ScorePanel, StudyMembers } from '../src/components/PerformanceScore';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
-import { compareCritical, summarize } from '../src/lib/criticalPeers';
+import { compareCritical, summarize, summaryForGames } from '../src/lib/criticalPeers';
 import { PEER_NODES } from '../src/lib/criticalFeatures';
 import { type Review, type reviewPositions } from '../src/lib/critical';
 import { lichess } from '../src/lib/lichess';
-import { calibrate, performance, studyGames, studyRequest, type Member } from '../src/lib/performance';
-import { emptyStudy, remaining, runPlayerStudy } from '../src/lib/playerStudy';
+import { calibrate, performance, studyGames, studyRequest, suspicionLevel, type Member } from '../src/lib/performance';
+import { emptyStudy, remaining, reviewStudyGames, runPlayerStudy } from '../src/lib/playerStudy';
 
 const moves = games[0].moves.slice(0, 36);
 const raw = Array.from({ length: 32 }, (_, i) => ({
@@ -82,6 +85,7 @@ test('only fit accounts in this band set ranks, excluding the player being check
   const result = calibrate(members, 4);
   assert.ok(result.rank);
   assert.equal(result.rank(members[19]), 48.75);
+  assert.deepEqual(result.compare(members[19]), {score:48.75, level:'Low', above:20, tied:1});
   assert.equal(result.topDecile, 10);
   assert.equal(result.testMean, 100);
   assert.equal(calibrate(members, 4, 'id1').rank, null);
@@ -93,6 +97,55 @@ test('only fit accounts in this band set ranks, excluding the player being check
   assert.ok(updated.rank);
   assert.equal(updated.rank(members[19]), 48.75);
   assert.equal(updated.topDecile, 0);
+});
+
+test('suspicion levels use the combined percentile with inclusive review thresholds', () => {
+  assert.deepEqual([0, 89.99, 90, 94.99, 95, 100].map(suspicionLevel),
+    ['Low', 'Low', 'Elevated', 'Elevated', 'High', 'High']);
+});
+
+test('a regular 40-game check scores only the same 30 games as the matching study', async t => {
+  const exportGames = Array.from({length:40}, (_,i) => ({
+    ...raw[0], id: 'game' + i, createdAt: 1000 - i,
+    players: { ...raw[0].players, white: {user: {name:'Example'}, rating:2135} },
+  }));
+  t.mock.method(lichess, 'user', async () => ({ id: 'example', username: 'Example' }));
+  t.mock.method(lichess, 'games', async () => exportGames);
+  const signal = new AbortController().signal;
+  const checked = await runCheck('Example', {max:40, nodes:100000}, () => {}, signal);
+  assert.equal(checked.matched, false);
+  assert.equal(checked.rows.length, 40);
+  const ids = checked.studyRows.map(r => r.g);
+  assert.deepEqual(ids, exportGames.slice(0,30).map(g => g.id));
+  const selected = studyGames(exportGames, 'example');
+  const comparison = await reviewStudyGames(selected, signal, () => {}, review);
+  assert.ok(comparison?.summary);
+  const decisions = [...comparison.decisions, ...exportGames.slice(30).map(g => ({ game:g.id, hit:true, expected:0.1 }))];
+  assert.notEqual(summarize(decisions)?.z, comparison.summary.z);
+  assert.deepEqual(summaryForGames(decisions, ids), comparison.summary);
+  const p = performance(checked.studyRows, comparison.summary)!;
+  const members = Array.from({length:50}, (_,i) => ({
+    ...p, id:'other'+i, critical:i - 100, quality:i - 100, consistency:i / 100, holdout:i >= 40,
+  }));
+  function render(cohort: Member[], rows = checked.studyRows) {
+    return renderToStaticMarkup(createElement(StudyMembers.Provider, { value:cohort },
+      createElement(ScorePanel, {rows, decisions, player:'example'})));
+  }
+  const scored = render(members);
+  assert.match(scored, /2000–2199/);
+  assert.match(scored, /Suspicion level · <strong[^>]*>High/);
+  assert.match(scored, /40 calibration players/);
+  assert.match(render(members.slice(0,49)), /Suspicion level pending/);
+  assert.match(render(members, checked.studyRows.slice(0,29)), /Score 30 matched games/);
+});
+
+test('incomplete engine searches and undersized exports cannot produce a matched score', async () => {
+  const selected = studyGames(raw, 'example');
+  const signal = new AbortController().signal;
+  assert.equal(await reviewStudyGames(selected.slice(1), signal, () => {}, review), null);
+  const partial: typeof reviewPositions = (positions, nodes, signal, progress) =>
+    review(positions.slice(1), nodes, signal, progress);
+  assert.equal(await reviewStudyGames(selected, signal, () => {}, partial), null);
 });
 
 test('steady low-quality play does not earn consistency credit and clocks have no weight', () => {

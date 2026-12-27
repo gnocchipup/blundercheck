@@ -25,7 +25,7 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
         <div>
           {[
             { label: 'Player', rate: s.actualRate, count: s.hits, color: 'bg-ink' },
-            { label: 'Expected for peers', rate: s.expectedRate, count: s.expected.toFixed(1), color: 'bg-felt' },
+            { label: 'Expected for peers · bundled model', rate: s.expectedRate, count: s.expected.toFixed(1), color: 'bg-felt' },
           ].map(r => <div key={r.label} className="mb-3">
             <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="font-semibold">{r.label}</span>
@@ -33,7 +33,7 @@ export function CriticalComparison({ result, canExpand }: { result: PeerResult; 
             </div>
             <div className="h-2.5 bg-rule" aria-hidden><div className={'h-full ' + r.color} style={{ width: r.rate * 100 + '%' }} /></div>
           </div>)}
-          <p className="text-sm text-soft">Each move uses the rating at the time of the game, the engine gap and the position before the move. Expected counts can be fractional.</p>
+          <p className="text-sm text-soft">The bundled model estimates each move from the rating in that game, the engine gap and the position. Your local player study only sets the combined performance rank.</p>
         </div>
         <div>
           <p className="num text-3xl tracking-tight">{signed(s.difference)} <span className="text-base">percentage points</span></p>
