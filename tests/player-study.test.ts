@@ -326,13 +326,13 @@ test('steady low-quality play does not earn consistency credit and clocks have n
 });
 
 test('anonymous reference covers nine V2 bands without identifiers, pooling or matching the exact same run', () => {
-  assert.equal(bundledPlayers.length, 650);
+  assert.equal(bundledPlayers.length, 700);
   const keys = bundledPlayers.map(m => [m.band, m.critical, m.quality, m.consistency].join('/'));
   assert.equal(new Set(keys).size, bundledPlayers.length);
   for (const band of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
     const scale = calibrate(bundledPlayers, band);
     assert.ok(scale.rank);
-    assert.deepEqual([scale.fit, scale.test], band < 3 || band === 6 ? [80, 20] : [40, 10]);
+    assert.deepEqual([scale.fit, scale.test], band < 3 || band === 5 || band === 6 ? [80, 20] : [40, 10]);
   }
   const member = bundledPlayers.find(m => m.band === 3 && !m.holdout)!;
   assert.deepEqual(Object.keys(member).sort(), ['band','consistency','critical','holdout','quality']);
