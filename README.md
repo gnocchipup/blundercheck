@@ -6,7 +6,7 @@ A browser-only review of public rated blitz games. The app compares games with r
 
 Open `dist/index.html` in a modern browser with an internet connection for Lichess. Enter a Lichess username or profile URL and click **Run check**. The default is 30 qualifying games with a full critical-position review at 40,000 nodes per decision. If a browser restricts pages opened from disk, run the Vite preview described below.
 
-**Score** shows the combined percentile and its breakdown. **Positions** shows the critical choices and board. **Games** shows average accuracy, game coverage, six separate measures and links to individual games. The general game comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
+**Score** shows the combined percentile and its breakdown. **Positions** shows the critical choices and board. **Games** charts the three weighted score components against the local player study and the four move quality inputs against the bundled game reference. The supplementary charts cover difficult positions, accuracy variation and tempo variation. They carry no score weight. The general game comparison requires 10 usable games. Games must have at least 36 half-moves and the player needs at least 10 evaluated moves after move 8. Human peer comparisons are disabled for registered bots.
 
 ## Review critical positions
 

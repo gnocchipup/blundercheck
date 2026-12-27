@@ -45,13 +45,17 @@ export const inRange = (r: number) => Number.isFinite(r) && r >= MIN_RATING && r
 export const playerBand = (rows: Row[]) => bandOf(mean(rows.map(r => r.r)));
 
 let fixed: Baseline | undefined;
-function gameQuality(row: Row) {
+export function qualityBaseline() {
   // Local additions to the general study must never shift an existing player's score.
-  fixed ??= buildBaseline(unpackRows(bundled.rows));
+  return fixed ??= buildBaseline(unpackRows(bundled.rows));
+}
+
+function gameQuality(row: Row) {
+  const base = qualityBaseline();
   const values: number[] = [];
   for (const key of ['acc', 'acpl', 'err', 'prec'] as const) {
     const value = row[key];
-    const dist = peer(fixed, row.r, key);
+    const dist = peer(base, row.r, key);
     if (value == null || !dist || !dist.sd) continue;
     const direction = key === 'err' || key === 'acpl' ? -1 : 1;
     values.push(direction * (value - dist.mean) / dist.sd);

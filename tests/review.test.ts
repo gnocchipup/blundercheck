@@ -36,12 +36,16 @@ test('checks and promotions use the actual destination square', () => {
   assert.equal(boardFeatures(line)?.at(-1)?.recap, expected);
 });
 
-test('rating comparison has six measurements without a cheating probability', () => {
+test('rating comparison includes lower centipawn loss as a positive signal', () => {
   const { meta } = baseline;
   const rows = unpackRows(baseline.rows);
   const base = buildBaseline(rows, meta.icc, { model: { ...meta.diff, cuts: [meta.diff.cuts[0], meta.diff.cuts[1]] }, tiers: meta.tiers, hardSd: meta.hardSd, hardScale: meta.hardScale });
   const sample = comparePlayer(base, rows.slice(0,30))!;
-  assert.equal(sample.signals.length, 6);
+  assert.equal(sample.signals.length, 7);
+  const low = comparePlayer(base, rows.slice(0,30).map(r => ({ ...r, acpl:0 })))!;
+  const loss = low.signals.find(s => s.key === 'acpl')!;
+  assert.equal(loss.value, 0);
+  assert.ok(loss.z! > 0);
   assert.ok(sample.hard?.n);
   assert.ok(!('prob' in sample));
   assert.equal(comparePlayer(base, []), null);

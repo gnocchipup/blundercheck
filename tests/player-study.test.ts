@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PerformanceScore, StudyMembers } from '../src/components/PerformanceScore';
+import { ScoreIndicators } from '../src/components/CheckView';
 import games from './games.json';
 import { runCheck } from '../src/lib/check';
 import { summarize } from '../src/lib/criticalPeers';
@@ -146,6 +147,15 @@ test('a regular 40-game check scores only the same 30 games as the matching stud
   assert.match(scored, /adjusted Z/);
   assert.match(render(members.slice(0,49)), /Suspicion level pending/);
   assert.match(render(members, checked.studyRows.slice(0,29)), /Suspicion level unavailable/);
+  const graphs = (matched: boolean, cohort = members) => renderToStaticMarkup(
+    createElement(StudyMembers.Provider, { value:cohort },
+      createElement(ScoreIndicators, {rows: checked.studyRows, summary: comparison.summary, matched})));
+  const charts = graphs(true);
+  for (const label of ['Critical choices · 50%', 'Move quality · 35%', 'Consistency · 15%',
+    'Move accuracy', 'Precision', 'Error rate', 'Average centipawn loss']) assert.ok(charts.includes(label));
+  assert.doesNotMatch(charts, /Difficult positions|Variation across games|Tempo variation/);
+  assert.doesNotMatch(graphs(false), /Percentile|Critical choices · 50%/);
+  assert.doesNotMatch(graphs(true, members.slice(0,49)), /Percentile|Critical choices · 50%/);
 });
 
 test('recent games and the automatic score share one search per position', async t => {

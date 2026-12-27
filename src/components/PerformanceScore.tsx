@@ -10,12 +10,12 @@ const signed = (v: number, digits = 2) => {
   const value = Math.abs(v).toFixed(digits);
   return Number(value) === 0 ? value : (v > 0 ? '+' : '−') + value;
 };
-const measures = {
+export const measures = {
   critical: 'Critical choices',
   quality: 'Move quality',
   consistency: 'Consistency',
 };
-const measure = (key: keyof typeof weights, v: number) => key === 'consistency' ? fmtPct(v, 1) : signed(v);
+export const measure = (key: keyof typeof weights, v: number) => key === 'consistency' ? fmtPct(v, 1) : signed(v);
 
 export function PerformanceScore({ rows, summary }: { rows: Row[]; summary: ReturnType<typeof summarize> }) {
   const members = useContext(StudyMembers);

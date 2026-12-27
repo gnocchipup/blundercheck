@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { PerformanceScore } from './PerformanceScore';
-import { STUDY_GAMES } from '../lib/performance';
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { measure, measures, PerformanceScore, StudyMembers } from './PerformanceScore';
+import { calibrate, performance, qualityBaseline, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
+import type { summarize } from '../lib/criticalPeers';
 import { CriticalPanel } from './CriticalPanel';
 import { peer, comparePlayer, type Baseline, type Comparison, type SignalKey } from '../lib/baseline';
 import { runCheck, type CheckProgress, type CheckResult, type Stage } from '../lib/check';
@@ -21,11 +22,78 @@ const SIGNALS: Record<SignalKey, { name: string; what: string; fmt: (v: number) 
   prec: { name: 'Precision', what: 'Moves losing under 2 win-probability points in undecided positions.', fmt: v => fmtPct(v, 1) },
   hard: { name: 'Difficult positions', what: 'The same loss threshold in the hardest tier of the historical model.', fmt: v => fmtPct(v, 1) },
   err: { name: 'Error rate', what: 'Moves costing at least 10 win-probability points.', fmt: v => fmtPct(v, 1) },
-  cons: { name: 'Variation across games', what: 'Standard deviation of game accuracy.', fmt: v => '±' + v.toFixed(1) + ' pts' },
+  acpl: { name: 'Average centipawn loss', what: 'Average loss per move after the opening. Lower is better.', fmt: v => v.toFixed(1) + ' cp' },
+  cons: { name: 'Variation across games', what: 'Spread of game accuracy, including both strong and weak games.', fmt: v => '±' + v.toFixed(1) + ' pts' },
   time: { name: 'Tempo variation', what: 'Standard deviation of move times divided by their mean.', fmt: v => v.toFixed(2) },
 };
 
 const zText = (z: number) => (z >= 6 ? '+6 SD or more' : z <= -3 ? '−3 SD or less' : `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)} SD`);
+
+function Indicator({ name, what, values, z, source }: {
+  name: string; what: string; values: string; z: number | null; source: string;
+}) {
+  return <li className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] md:items-center">
+    <div>
+      <p className="font-semibold">{name}</p>
+      <p className="text-[0.9rem] text-soft">{what}</p>
+      {values && <p className="num mt-1 text-sm">{values}</p>}
+    </div>
+    <div className="min-w-0">
+      <ZRuler z={z} />
+      <p className="num flex justify-between gap-3 text-[0.8125rem]">
+        <span className="text-soft">{z == null ? 'Not enough data' : source}</span>
+        <span>{z == null ? '' : zText(z)}</span>
+      </p>
+    </div>
+  </li>;
+}
+
+const qualityKeys: SignalKey[] = ['acc', 'prec', 'err', 'acpl'];
+
+function GameIndicators({ comparison, quality }: { comparison: Comparison; quality: boolean }) {
+  return <ul className="mt-3 divide-y divide-rule border-y border-rule">
+    {comparison.signals.filter(s => qualityKeys.includes(s.key) === quality).map(s => {
+      const meta = SIGNALS[s.key];
+      const values = s.value == null || s.peer == null ? '' : meta.fmt(s.value) + ' vs ' + meta.fmt(s.peer) + ' for peers';
+      return <Indicator key={s.key} name={meta.name} what={meta.what} values={values} z={s.z}
+        source={quality ? 'Bundled game reference' : 'General reference'} />;
+    })}
+  </ul>;
+}
+
+export function ScoreIndicators({ rows, summary, matched }: {
+  rows: CheckResult['rows']; summary: ReturnType<typeof summarize>; matched: boolean;
+}) {
+  const members = useContext(StudyMembers);
+  const inputs = useMemo(() => comparePlayer(qualityBaseline(), rows), [rows]);
+  const p = matched ? performance(rows, summary) : null;
+  const scale = p && calibrate(members, p.band, p.id);
+  const components = p && scale?.rank ? scale.breakdown(p).components : [];
+  const descriptions = {
+    critical: p ? p.hits + ' of ' + p.n + ' top moves found against ' + p.expected.toFixed(1) + ' expected. Values below are Critical Z.' : '',
+    quality: 'Average rating-adjusted quality across the four measures below.',
+    consistency: p ? Math.round(p.consistency * rows.length) + ' of ' + rows.length + ' games above peer-average move quality.' : '',
+  };
+  return <Sheet className="border-ink p-5 sm:p-7">
+    <h2 className="font-display text-2xl font-medium">Suspicion score components</h2>
+    {p && scale?.rank ? <>
+      <p className="mt-1 text-sm text-soft">The markers show the Score tab’s adjusted Z values against {scale.fit} local study players rated {ratingBand(p.band)}. Right of centre means above average. The grey band spans ±2 SD.</p>
+      <ul className="mt-3 divide-y divide-rule border-y border-rule">
+        {components.map(c => <Indicator key={c.key} name={measures[c.key] + ' · ' + fmtPct(c.weight)}
+          what={descriptions[c.key]} z={c.adjusted} source={'Percentile ' + c.percentile.toFixed(1)}
+          values={measure(c.key, c.value) + ' vs ' + measure(c.key, c.mean) + ' for peers'} />)}
+      </ul>
+    </> : <p className="mt-2 text-sm text-soft">{!matched
+      ? 'The recent selection is separate from the score. Select the scored games to see the three weighted charts.'
+      : !p ? 'The weighted charts need a complete review of 30 matched games and enough critical decisions.'
+        : 'The weighted charts need enough calibration and held-out players in your local study. See Score for details.'}</p>}
+    {inputs && <>
+      <h3 className="mt-6 font-display text-xl">Move quality inputs</h3>
+      <p className="mt-1 text-sm text-soft">These measures share one {fmtPct(weights.quality)} weight. The charts compare the selected games with the bundled game reference. Lower errors and losses move the marker right.</p>
+      <GameIndicators comparison={inputs} quality />
+    </>}
+  </Sheet>;
+}
 
 function parseName(raw: string): string {
   let s = raw.trim();
@@ -403,14 +471,14 @@ function ResultView({ result, base, onRetry }: { result: CheckResult; base: Base
         <CriticalPanel key={dataset} data={positions} effort={result.nodes} />
       </div>
       <div role="tabpanel" id="panel-Games" aria-labelledby="tab-Games" hidden={tab !== 'Games'} className="space-y-6">
-        <GameDetails result={result} rows={shown} study={study} comparison={comparison} base={base} />
+        <GameDetails result={result} rows={shown} study={study} matched={study || !separate} comparison={comparison} base={base} />
       </div>
     </>
   );
 }
 
-function GameDetails({ result, rows, study, comparison, base }: {
-  result: CheckResult; rows: CheckResult['rows']; study: boolean; comparison: Comparison | null; base: Baseline;
+function GameDetails({ result, rows, study, matched, comparison, base }: {
+  result: CheckResult; rows: CheckResult['rows']; study: boolean; matched: boolean; comparison: Comparison | null; base: Baseline;
 }) {
   const avgRating = rows.length ? rows.reduce((s, r) => s + r.r, 0) / rows.length : 0;
   const reportUrl = `https://lichess.org/report?username=${encodeURIComponent(result.profile.name)}`;
@@ -435,39 +503,12 @@ function GameDetails({ result, rows, study, comparison, base }: {
           {rows.length > 0 && <div className="min-w-0"><h3 className="mb-3 font-semibold">Accuracy by game</h3><GameStrip rows={rows} peer={comparison ? peer(base, avgRating, 'acc') : null} /></div>}
         </div>
       </Sheet>
-      {comparison && (
-        <Sheet className="p-5 sm:p-8">
-          <h2 className="font-display text-2xl font-medium">Compared with rating peers</h2>
-          <p className="mt-1 max-w-[72ch] text-[0.95rem] text-soft">
-            Markers to the right indicate greater accuracy, fewer errors or less variation. The grey zone spans two standard deviations either side of the reference. These measurements overlap.
-          </p>
-          <ul className="mt-5 divide-y divide-rule border-y border-rule">
-            {comparison.signals.map((s) => {
-              const meta = SIGNALS[s.key];
-              return (
-                <li key={s.key} className="grid gap-x-6 gap-y-2 py-4 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] md:items-center">
-                  <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-3">
-                      <span className="font-semibold">{meta.name}</span>
-                    </p>
-                    <p className="text-[0.9rem] text-soft">{meta.what}</p>
-                    {s.value != null && s.peer != null && (
-                      <p className="num mt-1 text-[0.875rem]">
-                        {meta.fmt(s.value)} <span className="text-soft">vs {meta.fmt(s.peer)} for peers</span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <ZRuler z={s.z} />
-                    <p className="num flex justify-between gap-3 text-[0.8125rem]">
-                      <span className="text-soft">{s.z == null ? 'Not enough data' : 'Relative to peers'}</span>
-                      <span>{s.z == null ? '' : zText(s.z)}</span>
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+      {comparison && <>
+        <ScoreIndicators rows={rows} summary={result.study.peers?.summary ?? null} matched={matched} />
+        <Sheet className="p-5 sm:p-7">
+          <h2 className="font-display text-2xl font-medium">Supplementary indicators</h2>
+          <p className="mt-1 text-sm text-soft">These charts provide context and have no weight in the suspicion score. Right of centre means greater precision or less variation.</p>
+          <GameIndicators comparison={comparison} quality={false} />
           {comparison.hard && <div className="mt-6 grid gap-6 md:grid-cols-2">
             <div>
               <h3 className="font-display text-xl">Precision by estimated difficulty</h3>
@@ -477,7 +518,7 @@ function GameDetails({ result, rows, study, comparison, base }: {
             <TierBars tiers={comparison.hard.tiers} />
           </div>}
         </Sheet>
-      )}
+      </>}
 
       {rows.length > 0 && (
         <Sheet className="p-5 sm:p-8">

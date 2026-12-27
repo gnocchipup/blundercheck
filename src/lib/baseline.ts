@@ -26,7 +26,7 @@ export const MIN_COHORT_GAMES = 8;
 /** Difficult moves needed before the difficult-move signal is used. */
 export const MIN_HARD_MOVES = 20;
 
-export type SignalKey = 'acc' | 'prec' | 'err' | 'hard' | 'cons' | 'time';
+export type SignalKey = 'acc' | 'prec' | 'err' | 'acpl' | 'hard' | 'cons' | 'time';
 /** Rating-band tables that come from the full baseline sample rather than the rows at hand. */
 export interface DiffTables {
   model: DiffModel | null;
@@ -221,6 +221,7 @@ export function comparePlayer(base: Baseline, rows: Row[]): Comparison | null {
     { key: 'acc', z: zMean('acc', 1), value: avg('acc'), peer: peerMean('acc') },
     { key: 'prec', z: zMean('prec', 1), value: avg('prec'), peer: peerMean('prec') },
     { key: 'err', z: zMean('err', -1), value: avg('err'), peer: peerMean('err') },
+    { key: 'acpl', z: zMean('acpl', -1), value: avg('acpl'), peer: peerMean('acpl') },
     { key: 'hard', z: hardZ, value: hardRate, peer: hardPeer },
     { key: 'cons', z: zCons, value: spread, peer: accPeer.sd * Math.sqrt(1 - base.icc.acc) },
     { key: 'time', z: zMean('tcv', -1), value: avg('tcv'), peer: peerMean('tcv') },
