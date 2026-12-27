@@ -6,16 +6,21 @@ import { criticalFeatures, MAX_RATING, MIN_RATING, PEER_NODES, prediction, VARIA
 export const MIN_CRITICAL = 10;
 export const MIN_GAMES = 5;
 
-const spec = reference.spec;
-const compatible = spec.excludeRecaptures && spec.nodes === PEER_NODES && spec.gap === GAP_POINTS && spec.lines === LINES &&
-  spec.sample === PER_GAME && spec.variables.join() === VARIABLES.join() &&
-  reference.beta.length === VARIABLES.length + 1 && reference.beta.every(Number.isFinite);
+export function compatibleModel({ spec, beta }: Pick<typeof reference, 'spec' | 'beta'>, variables: readonly string[]) {
+  return spec.excludeRecaptures && spec.nodes === PEER_NODES && spec.gap === GAP_POINTS && spec.lines === LINES &&
+    spec.sample === PER_GAME && spec.variables.join() === variables.join() &&
+    beta.length === variables.length + 1 && beta.every(Number.isFinite);
+}
+const compatible = compatibleModel(reference, VARIABLES);
+
+export function supportedRating(rating: number, bands: { players: number; critical: number }[]) {
+  if (!Number.isFinite(rating) || rating < MIN_RATING || rating > MAX_RATING) return false;
+  const band = bands[bandOf(rating)];
+  return !!band && band.players >= 20 && band.critical >= 50;
+}
 
 export function expectedMatch(r: Review) {
-  const rating = r.candidate.rating;
-  if (!compatible || !r.critical || !Number.isFinite(rating) || rating < MIN_RATING || rating > MAX_RATING) return null;
-  const band = reference.bands[bandOf(rating)];
-  if (!band || band.players < 20 || band.critical < 50) return null;
+  if (!compatible || !r.critical || !supportedRating(r.candidate.rating, reference.bands)) return null;
   const p = prediction(reference.beta,criticalFeatures(r));
   return Number.isFinite(p) ? p : null;
 }

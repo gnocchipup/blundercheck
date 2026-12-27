@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Chess } from 'chess.js';
+import { rescore } from '../scripts/rescore-players';
+import { experimentalMatch } from '../src/lib/experimental';
 import { PerformanceScore, StudyMembers } from '../src/components/PerformanceScore';
 import { ScoreIndicators } from '../src/components/Indicators';
 import games from './games.json';
@@ -11,10 +14,10 @@ import { comparePlayer } from '../src/lib/baseline';
 import { qualityBaseline } from '../src/lib/performance';
 import { summarize } from '../src/lib/criticalPeers';
 import { PEER_NODES } from '../src/lib/criticalFeatures';
-import { type Review, type reviewPositions } from '../src/lib/critical';
+import { describe, type Review, type reviewPositions } from '../src/lib/critical';
 import { lichess } from '../src/lib/lichess';
 import { calibrate, performance, studyGames, studyRequest, performanceLevel, type Member } from '../src/lib/performance';
-import { emptyStudy, remaining, reviewStudyGames, runPlayerStudy } from '../src/lib/playerStudy';
+import { emptyStudy, modelExport, playerExport, remaining, reviewStudyGames, runPlayerStudy, studyVersion } from '../src/lib/playerStudy';
 
 const moves = games[0].moves.slice(0, 36);
 const raw = Array.from({ length: 32 }, (_, i) => ({
@@ -108,6 +111,46 @@ test('only fit accounts in this band set ranks, excluding the player being check
   assert.ok(updated.rank);
   assert.equal(updated.rank(members[19]), 48.75);
   assert.equal(updated.topDecile, 0);
+});
+
+test('new studies can replay complete players without names, IDs or a second engine run', async () => {
+  let saved = { ...emptyStudy(), focus:3 };
+  const client = {
+    arenas:async () => ({}), arenaResults:async () => [], users:async () => [],
+    games:async () => raw,
+  };
+  const direct: Review[] = [];
+  saved.queue.push({ id:'example', band:3, checked:true });
+  await runPlayerStudy(saved, new AbortController().signal, s => { saved = JSON.parse(JSON.stringify(s)); },
+    () => {}, client, async (positions, _nodes, _signal, progress) => {
+      const results = positions.map((c,i) => {
+        const moves = new Chess(c.fen).moves({ verbose:true }).map(m => m.lan).filter(m => m !== c.played);
+        const hit = i % 20 === 0;
+        const item = describe(c, { depth:10, search:{ first:2, stable:5, changes:2 }, lines:[
+          { move:hit ? c.played : moves[0], cp:i % 10 === 0 ? 300 : 10 },
+          { move:hit ? moves[0] : c.played, cp:0 }, { move:moves[1], cp:-50 },
+        ] })!;
+        if (item.critical) direct.push(item);
+        return item;
+      });
+      progress(results.length, results);
+    });
+  const original = playerExport(saved);
+  assert.equal(original.studyVersion, studyVersion);
+  assert.doesNotMatch(JSON.stringify(original), /inputsV2|fixture|example|opponent/i);
+  saved.members.push({ ...original.members[0], id:'legacy' });
+  const input = modelExport(saved);
+  assert.equal(input.members.length, 1);
+  assert.doesNotMatch(JSON.stringify(input), /fixture|example|opponent|legacy|startpos/i);
+  const computed = rescore(input);
+  assert.notEqual(computed.studyVersion, studyVersion);
+  assert.equal(computed.members[0].critical, summarize(direct.map(r => ({
+    game:r.candidate.game, hit:r.rank === 1, expected:experimentalMatch(r)!,
+  })))!.z);
+  assert.equal(computed.members[0].quality, original.members[0].quality);
+  assert.equal(computed.members[0].consistency, original.members[0].consistency);
+  input.members[0].decisions.pop();
+  assert.throws(() => rescore(input), /Invalid player summary/);
 });
 
 test('performance descriptions use the combined percentile with inclusive review thresholds', () => {

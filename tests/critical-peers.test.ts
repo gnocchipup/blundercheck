@@ -1,11 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { CriticalPanel } from '../src/components/CriticalPanel';
+import { CriticalStudy } from '../src/components/CriticalStudy';
 import games from './games.json';
 import reference from '../src/data/critical-reference.json';
+import trial from '../src/data/critical-reference-v2.json';
 import { describe, eligiblePositions, type Review } from '../src/lib/critical';
 import { matchGroups, orderPositions, compareCritical, expectedMatch, summarize, upperTail } from '../src/lib/criticalPeers';
-import { criticalFeatures, PEER_NODES } from '../src/lib/criticalFeatures';
+import { criticalFeatures, experimentalFeatures, EXPERIMENTAL_VARIABLES, PEER_NODES } from '../src/lib/criticalFeatures';
+import { experimentalMatch } from '../src/lib/experimental';
 import type { Game } from '../src/lib/features';
 
 const g = games[1] as Game;
@@ -18,6 +24,50 @@ function choice(rating:number, hit:boolean, game:string, cp=200):Review {
   })!;
 }
 const rows = Array.from({length:12}, (_,i) => choice(i<6 ? 1200 : 2250,i<8,'game'+(i%6)));
+
+test('experimental features measure alternatives before the move and preserve the original predictors', () => {
+  const search = { first:2, stable:6, changes:3 };
+  const fen = '6k1/8/8/3q4/8/8/3R4/6K1 w - - 0 25';
+  const moves = new Chess(fen).moves({ verbose:true });
+  const position = { ...white, position:'position fen ' + fen, fen, ply:48, rating:2200, played:'d2d5' };
+  const r = describe(position, { depth:10, search, lines:[
+    { move:'d2d5',cp:350 }, { move:'d2g2',cp:0 }, { move:'g1f1',cp:-50 },
+  ] })!;
+  const x = experimentalFeatures(r)!;
+  assert.equal(x.length, EXPERIMENTAL_VARIABLES.length);
+  assert.deepEqual(x.slice(0,9), criticalFeatures(r));
+  assert.deepEqual(x.slice(9), [1, Math.log(moves.length / 25) ** 2, 0,
+    Math.log1p(moves.filter(m => m.captured && m.lan !== 'd2d5').length),
+    Math.log1p(moves.filter(m => m.san.endsWith('+') && m.lan !== 'd2d5').length),
+    (14-40)/20, 0.2, 0.6, Math.log1p(3)]);
+  const missed = { ...r, candidate:{ ...position, played:'g1f1' }, rank:3 };
+  assert.deepEqual(x, experimentalFeatures(missed));
+  assert.equal(experimentalMatch(r), experimentalMatch(missed));
+  assert.ok(experimentalMatch(r)! > 0 && experimentalMatch(r)! < 1);
+  assert.equal(experimentalMatch({ ...r, search:undefined }), null);
+  assert.equal(experimentalMatch({ ...r, search:{ ...search, stable:11 } }), null);
+  assert.equal(experimentalMatch({ ...r, critical:false }), null);
+  assert.equal(experimentalMatch({ ...r, candidate:{ ...position, rating:2700 } }), null);
+});
+
+test('the separate model only appears for supported standard reviews with search history', () => {
+  const r = { ...rows[0], search:{ first:3, stable:7, changes:3 } };
+  const render = (item: Review, complete: boolean) => renderToStaticMarkup(createElement(CriticalPanel, {
+    data:{ positions:[item.candidate], reviews:[item], peers:compareCritical([item], PEER_NODES, complete, false) },
+    rows:[], effort:PEER_NODES,
+  }));
+  assert.match(render(r, true), /Compare the experimental estimate/);
+  assert.doesNotMatch(render(r, false), /Compare the experimental estimate/);
+  assert.doesNotMatch(render(rows[0], true), /Compare the experimental estimate/);
+  assert.equal(expectedMatch(r), expectedMatch(rows[0]));
+  assert.equal(trial.validation.n, trial.holdout.critical);
+  assert.deepEqual(trial.spec.variables, [...EXPERIMENTAL_VARIABLES]);
+  assert.equal(trial.training.complete, trial.training.searched);
+  assert.equal(trial.holdout.complete, trial.holdout.searched);
+  const study = renderToStaticMarkup(createElement(CriticalStudy));
+  for (const score of [trial.validation.brier, trial.validation.currentBrier, trial.validation.refitBrier])
+    assert.ok(study.includes(score.toFixed(4)));
+});
 
 test('uses each side’s game rating and never the move played to predict the top choice', () => {
   assert.equal(white.rating,g.white.rating);

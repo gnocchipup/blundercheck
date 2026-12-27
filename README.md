@@ -30,6 +30,14 @@ Historical difficulty tiers use seven board features, with precision defined as 
 
 The critical Z score is `(hits − Σp) / √Σ[p(1−p)]`. The upper tail comes from a Poisson-binomial distribution over the individual match probabilities. Both assume independent decisions with known probabilities. Correlation and prediction error can exaggerate apparent rarity.
 
+### Compare the experimental estimate
+
+In **Positions**, expand **Compare the experimental estimate** on a supported critical move. Both models estimate how often a peer would choose the engine’s first move. Only the original model affects expected totals, difficulty groups, **Most unexpected** and the performance rank.
+
+The experimental model adds squared terms for rating and log legal move count, a quiet-move indicator (neither check nor capture), the counts of other legal captures and checks, and remaining material for both sides. A checking capture counts in both lists. Three more inputs describe how the engine chose its move. They measure the first depth where the final move led, the beginning of its uninterrupted lead, and the number of changes of leader. Depths are relative to the last complete depth. Only complete sets of lines count. A move can lead early, fall behind, then regain the lead.
+
+The same 40,000-node search supplies both estimates. A cached critical position from an older build may need one new search to recover the depth history. Incomplete reviews, deeper searches and bot accounts get no experimental estimate.
+
 ## Bundled player study
 
 The bundled export contains 321 anonymous summaries across all six 200-point bands from 1400 to 2599. The 2000–2199 band includes 71 players. Each other covered band includes 50. A qualifying local study takes priority in its band. Otherwise the app uses the bundled reference where available. The two samples are never pooled. Local comparisons exclude the checked ID. The anonymous comparison excludes matching triples of component values, allowing for rounding. An account with a different set of games may still appear in the bundled sample.
@@ -47,6 +55,20 @@ To update the bundle, choose **Export anonymous results** on the Player study pa
 The study recruits from public blitz arenas and opponents, excluding disabled, marked and bot accounts at screening. This favours active players with frequent game analysis. Players can share games. Every fifth accepted account per band is reserved to check the mean percentile and top-decile frequency. The experimental rank needs at least 40 calibration and 10 held-out players after excluding the checked account. Small samples give coarse ranks, and coverage alone does not establish calibration.
 
 The score combines critical Z (50%), move quality (35%) and the share of games above peer-average quality (15%). Quality averages rating-standardised accuracy, precision when available, inverted error rate and inverted centipawn loss within each game using the fixed bundled reference. Games receive equal weight. Timing is descriptive. Each component is standardised using calibration accounts in the same band. The 0–100 score is the empirical percentile of the weighted sum with half credit for ties. The weights are provisional and the components can overlap.
+
+### Reuse a player study
+
+Keep existing studies for the current ranking. The 321 bundled summaries and older exports lack the position inputs needed to compute a new critical score. Switching the rank to another model would need a matching player reference for both the comparison and test groups.
+
+Newly collected players also keep the inputs for each supported decision in the local checkpoint. Under **Player study → Reusing a study with a new model**, choose **Export model inputs**. This separate export includes only players with complete inputs. It groups decisions by player and local game number and contains ratings, numeric board and search features, and top-choice outcomes. It omits names, game IDs, moves and PGNs. Treat it as more detailed than the summary export.
+
+To try new coefficients using the same inputs and selection rules, run the following command with a new output filename.
+
+```sh
+node --import tsx scripts/rescore-players.ts path/to/blundercheck-inputs-50.json trial-results.json
+```
+
+The script first reproduces each original critical score. It then recomputes that component with the experimental model, preserving quality, consistency, band and test assignment. The output has a separate version so the original bundle builder rejects it. No games are downloaded and no engine runs. Changes to the engine budget, eligibility rules or required inputs may need new searches.
 
 The Overview highlights above typical performance from the 90th percentile and unusually strong performance from the 95th. These provisional descriptions cannot give the probability of outside assistance. The independent-move tail probability does not affect the rank.
 
@@ -101,6 +123,33 @@ npm run critical:search
 npm run critical:fit -- --refresh
 npm test
 npm run build
+```
+
+## Reproduce the experimental model
+
+The expanded model trained on 10,633 qualifying decisions from 6,447 October–November games. On 1,452 decisions in 858 December games, it predicted 62.7% top choices against 63.2% observed. The difference was larger for some groups. For example, the 1000–1199 band had 54.0% predicted and 63.0% observed over 165 decisions.
+
+| Model | December Brier score (lower is better) |
+| --- | ---: |
+| Current scoring model | 0.2189 |
+| Original nine features with more training games | 0.2153 |
+| Expanded model with the same training games | 0.2047 |
+
+Run `npm run critical:fit:v2 -- --check` to reproduce the coefficients and comparison from `scripts/data/critical-observations-v2.json.gz`. Only the fitted model and diagnostics in `src/data/critical-reference-v2.json` ship in the app. This file is independent of the player study.
+
+The experimental builder uses larger monthly slices with up to 420 games per band in each training month and 100 per band in December. It skips the start of December beyond the original 16 MB test slice. Both players in a selected game are excluded from all later selections in this study. The test compares the deployed model, its original features refitted on the larger sample, and the expanded model on the same decisions. A positive Brier gain means lower prediction error for the expanded model. Standard errors group decisions from a game together. These results concern top choices in this sample and cannot establish detection accuracy.
+
+To repeat the searches, use the commands below. Checkpoints under `ref/critical-work/v2` allow resuming each month. Keep different search configurations in separate directories.
+
+```powershell
+New-Item -ItemType Directory -Force -Path ref | Out-Null
+foreach ($month in '2025-10','2025-11','2025-12') {
+  curl.exe -fL --range 0-99999999 --max-filesize 100000000 -o "ref/$month.v2.zst" "https://database.lichess.org/standard/lichess_db_standard_rated_$month.pgn.zst"
+  if ($LASTEXITCODE) { throw "Download failed for $month" }
+}
+npm run critical:search:v2
+npm run critical:fit:v2 -- --refresh
+npm run critical:fit:v2 -- --check
 ```
 
 ## Rebuilding the general reference

@@ -2,15 +2,17 @@ import reference from '../data/critical-reference.json';
 import bundled from '../data/baseline.json';
 import { BAND_CENTERS, bandOf } from './baseline';
 import { eligiblePositions, reviewPositions, type Review } from './critical';
-import { PEER_NODES } from './criticalFeatures';
+import { PEER_NODES, positionInputs, type PositionInputs } from './criticalFeatures';
 import { compareCritical } from './criticalPeers';
 import { fromLichessJson } from './features';
 import { lichess, LichessError } from './lichess';
-import { inRange, performance, playerBand, ratingBand, STUDY_GAMES, studyGames, studyRequest, type Member } from './performance';
+import { inRange, performance, playerBand, ratingBand, STUDY_GAMES, studyGames, studyRequest, weights, type Member } from './performance';
 
 type Seed = { id: string; band: number; checked?: boolean };
+export type SavedDecision = [gameNumber: number, hit: number, ...PositionInputs];
+type StudyMember = Member & { inputsV2?: SavedDecision[] };
 export interface PlayerStudy {
-  members: Member[];
+  members: StudyMember[];
   queue: Seed[];
   tried: string[];
   target: number;
@@ -20,6 +22,32 @@ export interface PlayerStudy {
 export const studyVersion = ['v1', bundled.meta.generatedAt, ...reference.beta].join('/');
 const key = 'blundercheck.players.' + studyVersion;
 export const emptyStudy = (): PlayerStudy => ({ members: [], queue: [], tried: [], target: 1, focus: -1 });
+
+// Keep the existing summary export small and compatible. The separate model
+// export uses local game numbers within each player, never Lichess identifiers.
+export function playerExport(study: PlayerStudy) {
+  const members = study.members.map(({ id: _id, inputsV2: _inputs, ...summary }) => summary);
+  return { studyVersion, gamesPerPlayer: STUDY_GAMES, weights, members };
+}
+
+export function modelExport(study: PlayerStudy) {
+  const members = study.members.flatMap(({ band, quality, consistency, holdout, inputsV2, n, hits, critical }) =>
+    inputsV2?.length === n ? [{ band, quality, consistency, holdout, n, hits, critical, decisions: inputsV2 }] : []);
+  return { format: 'critical-inputs-v2', sourceVersion: studyVersion, gamesPerPlayer: STUDY_GAMES, members };
+}
+
+function saveDecisions(reviews: Iterable<Review>) {
+  const games = new Map<string, number>();
+  const decisions: SavedDecision[] = [];
+  for (const r of reviews) {
+    const inputs = positionInputs(r);
+    if (!inputs) return null;
+    const game = r.candidate.game;
+    if (!games.has(game)) games.set(game, games.size);
+    decisions.push([games.get(game)!, +(r.rank === 1), ...inputs]);
+  }
+  return decisions;
+}
 
 export function loadPlayers(): PlayerStudy {
   try {
@@ -153,7 +181,10 @@ export async function runPlayerStudy(initial: PlayerStudy, signal: AbortSignal,
         report(ratingBand(band) + ' · ' + done + ' / ' + total + ' positions');
       }, review);
       const member = performance(rows, result?.summary ?? null);
-      if (member) state.members.push({ ...member, holdout: counts[band] % 5 === 4 });
+      if (member && result) {
+        const inputsV2 = saveDecisions(result.probabilities.keys());
+        state.members.push({ ...member, holdout: counts[band] % 5 === 4, ...(inputsV2 && { inputsV2 }) });
+      }
     }
     signal.throwIfAborted();
     state.queue.splice(state.queue.indexOf(next), 1);

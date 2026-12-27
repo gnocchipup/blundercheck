@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { BAND_CENTERS } from '../lib/baseline';
 import { bundledBands, bundledPlayers } from '../lib/playerReference';
 import { isAbort } from '../lib/lichess';
-import { calibrate, MIN_FIT, MIN_TEST, ratingBand, STUDY_GAMES, weights } from '../lib/performance';
-import { remaining, runPlayerStudy, savePlayers, studyCounts, studyVersion, type PlayerStudy } from '../lib/playerStudy';
+import { calibrate, MIN_FIT, MIN_TEST, ratingBand, STUDY_GAMES } from '../lib/performance';
+import { modelExport, playerExport, remaining, runPlayerStudy, savePlayers, studyCounts, type PlayerStudy } from '../lib/playerStudy';
 import { Button, fmtInt, Notice, SectionHead, Segmented, Sheet, Stat, useTick } from './ui';
 
-function download(study: PlayerStudy) {
-  const members = study.members.map(({ id: _id, ...data }) => data);
-  const blob = new Blob([JSON.stringify({ studyVersion, gamesPerPlayer: STUDY_GAMES, weights, members }, null, 2)], { type: 'application/json' });
+function download(study: PlayerStudy, model = false) {
+  const data = model ? modelExport(study) : playerExport(study);
+  const blob = new Blob([JSON.stringify(data, null, model ? 0 : 2)], { type: 'application/json' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'blundercheck-players-' + members.length + '.json';
+  link.download = (model ? 'blundercheck-inputs-' : 'blundercheck-players-') + data.members.length + '.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -27,6 +27,7 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
   useEffect(() => () => control.current?.abort(), []);
   useTick(running, 1000);
   const counts = studyCounts(study);
+  const reusable = study.members.filter(m => m.inputsV2?.length === m.n).length;
   const left = remaining({ ...study, target, focus });
   const total = target * (focus === -1 ? counts.length : 1);
   const added = study.members.length - timing.count;
@@ -132,6 +133,12 @@ export function PlayerStudyView({ study, onChange }: { study: PlayerStudy; onCha
           <a href="#check" className="underline">Check a player</a>
           <a href="#method" className="underline">How scoring works</a>
         </div>
+        <details className="mt-5 text-sm">
+          <summary className="cursor-pointer font-semibold">Reusing a study with a new model</summary>
+          <p className="mt-3 max-w-[76ch]">Your current score still uses the original model. You can keep your existing study. New players also have move data that lets us test updated model weights without running Stockfish again.</p>
+          <p className="my-3 max-w-[76ch] text-soft">{reusable} of {study.members.length} local players have this data. The separate file includes ratings, position features and top-choice results grouped by player and game. It omits names, game IDs and moves.</p>
+          <Button variant="ghost" disabled={!reusable} onClick={() => download(study, true)}>Export model inputs</Button>
+        </details>
       </Sheet>
     </div>
   );

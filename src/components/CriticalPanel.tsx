@@ -5,6 +5,7 @@ import { isAbort } from '../lib/lichess';
 import { cn } from '../utils/cn';
 import { Button, ExtLink, fmtPct, Notice, Segmented, Sheet, Stat } from './ui';
 import { PEER_NODES } from '../lib/criticalFeatures';
+import { experimentalMatch } from '../lib/experimental';
 import { CriticalComparison } from './CriticalComparison';
 import { orderPositions, type PositionOrder } from '../lib/criticalPeers';
 import type { Row } from '../lib/features';
@@ -44,6 +45,7 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
   const black = c.ply % 2 === 1;
   const number = Math.floor(c.ply / 2) + 1;
   const loss = rank ? lines[0].win - lines[rank - 1].win : null;
+  const alternate = expected == null ? null : experimentalMatch(item);
   return (
     <div className="grid gap-6 md:grid-cols-[minmax(220px,340px)_1fr]">
       <Board candidate={c} move={move} />
@@ -58,6 +60,14 @@ function Position({ item, expected }: { item: Review; expected?: number }) {
         {expected != null && <p className="mt-3 border-l-2 border-felt pl-3 text-sm">
           At rating <strong>{c.rating}</strong>, the model estimates that peers choose <strong>{lines[0].san}</strong> about <strong>{fmtPct(expected)}</strong> of the time in similar positions.
         </p>}
+        {alternate != null && item.search && <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-semibold">Compare the experimental estimate</summary>
+          <p className="mt-2">The experimental model estimates <strong>{fmtPct(alternate)}</strong> for {lines[0].san}. It also considers other captures and checks, remaining material and how the engine’s search unfolded.</p>
+          <p className="mt-2 text-soft">{item.search.changes === 0 ? <>{lines[0].san} led at every completed depth.</> : <>
+            {lines[0].san} first led at depth {item.search.first} and held the lead from depth {item.search.stable} onward. The top move changed {item.search.changes === 1 ? 'once' : item.search.changes + ' times'}.
+          </>}</p>
+          <p className="mt-2 text-soft">Only the original estimate affects the score, difficulty groups and move order.</p>
+        </details>}
         <p className="label mt-5 mb-2">Highlight a move · estimated win chance for the mover</p>
         {[...lines, ...(rank ? [] : [{ move: c.played, san: c.san, win: null }])].map(l =>
           <button key={l.move} type="button" aria-pressed={l.move === move} onClick={() => setMove(l.move)}

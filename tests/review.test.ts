@@ -70,6 +70,19 @@ test('discards mixed-depth, bound and duplicate alternatives, and parses mate sc
   set.read('info depth 9 multipv 1 score cp 33 pv d2d4');
   set.read('info depth 9 multipv 2 score cp 12 upperbound pv e2e4');
   assert.deepEqual(set.result(), { depth: 8, lines: [{move:'e2e4',cp:MATE_CP},{move:'c2c4',cp:-40}] });
+  assert.deepEqual(set.history(), { first:8, stable:8, changes:0 });
+});
+
+test('tracks the first and uninterrupted lead of the final choice across complete depths', () => {
+  const lines = collectLines(2);
+  assert.equal(lines.history(), undefined);
+  for (const [depth, move] of [[1,'e2e4'], [2,'d2d4'], [3,'e2e4'], [4,'e2e4'], [4,'d2d4'], [5,'d2d4']]) {
+    lines.read('info depth ' + depth + ' multipv 1 score cp 55 pv ' + move);
+    lines.read('info depth ' + depth + ' multipv 2 score cp 25 pv b1c3');
+  }
+  lines.read('info depth 6 multipv 1 score cp 60 pv g1f3');
+  assert.equal(lines.result()?.depth, 5);
+  assert.deepEqual(lines.history(), { first:2, stable:4, changes:3 });
 });
 
 test('critical gap is separate from the exact played move and near-equivalent choices', () => {
@@ -82,6 +95,26 @@ test('critical gap is separate from the exact played move and near-equivalent ch
   assert.equal(result(5,c.played).rank, 2);
   assert.equal(result(200,others[2]).critical, true);
   assert.equal(result(200,others[2]).rank, null);
+});
+
+test('only legacy critical positions need a fresh standard search to add depth history', async t => {
+  const key = 'blundercheck.sf19.lines.v1';
+  const positions = candidates.slice(0,2);
+  const entries = positions.map((c, i) => {
+    const lines = new Chess(c.fen).moves({ verbose:true }).slice(0,3).map((m,j) => ({
+      move:m.lan, cp:j ? 0 : i ? 10 : 300,
+    }));
+    return [[c.game, c.ply, 40000, c.count].join('/'), { depth:8, lines }];
+  });
+  storage.set(key, JSON.stringify(entries));
+  const missing = t.mock.fn(async (items:typeof positions) => {
+    assert.deepEqual(items, [positions[0]]);
+  });
+  t.mock.method(EnginePool, 'create', async () => ({ forEach:missing, dispose(){} }));
+  try {
+    await reviewPositions(positions,40000,new AbortController().signal, () => {});
+    assert.equal(missing.mock.callCount(), 1);
+  } finally { storage.delete(key); }
 });
 
 test('a best-line recapture is excluded even when missed, other captures still count', () => {
@@ -176,7 +209,7 @@ test('Stockfish 19 lite returns legal alternatives for both sides and reuses cac
       let count = 0;
       await reviewPositions(positions,100000,new AbortController().signal,(_, values) => {
         count = values.length;
-        assert.ok(values.every(r => r.lines.length === 3 && r.gap >= 0));
+        assert.ok(values.every(r => r.lines.length === 3 && r.gap >= 0 && r.search && r.search.stable <= r.depth));
       });
       assert.equal(count,8);
     };

@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { EnginePool, waitFor, type UciEngine } from './engine';
 import { MATE_CP, OPENING_PLIES, winPct, type Game } from './features';
+import { PEER_NODES } from './criticalFeatures';
 
 export const PER_GAME = 4;
 export const GAP_POINTS = 10;
@@ -33,6 +34,13 @@ export interface Review {
   rank: number | null;
   recapture: boolean;
   critical: boolean;
+  search?: SearchHistory;
+}
+
+export interface SearchHistory {
+  first: number;
+  stable: number;
+  changes: number;
 }
 
 // Sample across the game, without using the chosen move, its loss or the result to rank candidates.
@@ -74,6 +82,7 @@ export function collectLines(count: number) {
   let depth = 0;
   let lines = new Map<number, Line>();
   let best: { depth: number; lines: Line[] } | null = null;
+  const leaders = new Map<number, string>();
   function read(line: string) {
     if (!line.startsWith('info ') || /\b(lowerbound|upperbound)\b/.test(line)) return;
     const d = Number(/\bdepth (\d+)/.exec(line)?.[1]);
@@ -91,11 +100,27 @@ export function collectLines(count: number) {
     const sorted = Array.from({ length: count }, (_, i) => lines.get(i + 1)!);
     if (new Set(sorted.map(x => x.move)).size !== count || sorted.some((x, i) => i && x.cp > sorted[i - 1].cp)) return;
     best = { depth, lines: sorted };
+    leaders.set(depth, sorted[0].move);
   }
-  return { read, result: () => best };
+  function history(): SearchHistory | undefined {
+    if (!best) return;
+    let first = 0, stable = 0, changes = 0;
+    let previous: string | undefined;
+    for (const [d, move] of leaders) {
+      if (move === best.lines[0].move && !first) first = d;
+      if (move !== previous) {
+        stable = d;
+        if (previous) changes++;
+      }
+      previous = move;
+    }
+    return { first, stable, changes };
+  }
+  return { read, result: () => best, history };
 }
 
-export function describe(candidate: Candidate, data: { depth: number; lines: Line[] }): Review | null {
+type Saved = { depth: number; lines: Line[]; search?: SearchHistory };
+export function describe(candidate: Candidate, data: Saved): Review | null {
   if (data.lines.length !== candidate.count || data.depth < 2) return null;
   const board = new Chess(candidate.fen);
   const lines = data.lines.map(line => {
@@ -107,7 +132,7 @@ export function describe(candidate: Candidate, data: { depth: number; lines: Lin
   const rank = lines.findIndex(l => l.move === candidate.played) + 1 || null;
   // Classify by the best line regardless of whether the player found it.
   const recapture = lines[0].san.includes('x') && lines[0].move.slice(2, 4) === candidate.previousCaptureTo;
-  return { candidate, depth: data.depth, lines, gap, rank, recapture, critical: gap >= GAP_POINTS && !recapture };
+  return { candidate, depth: data.depth, lines, gap, rank, recapture, critical: gap >= GAP_POINTS && !recapture, search: data.search };
 }
 
 export async function analyseChoice(engine: UciEngine, c: Candidate, nodes: number, signal?: AbortSignal) {
@@ -122,10 +147,9 @@ export async function analyseChoice(engine: UciEngine, c: Candidate, nodes: numb
   engine.send('go nodes ' + nodes);
   await done;
   const result = collector.result();
-  return result ? describe(c, result) : null;
+  return result ? describe(c, { ...result, search: collector.history() }) : null;
 }
 
-type Saved = { depth: number; lines: Line[] };
 export async function reviewPositions(candidates: Candidate[], nodes: number, signal: AbortSignal,
   progress: (completed: number, reviews: Review[]) => void, previous: Review[] = []) {
   const cache = new Map<string, Saved>();
@@ -142,7 +166,8 @@ export async function reviewPositions(candidates: Candidate[], nodes: number, si
     const saved = cache.get(key(c));
     try {
       const hit = saved && describe(c, saved);
-      if (hit) { completed.push(hit); continue; }
+      // Older cache entries still suffice for noncritical moves and deeper reviews.
+      if (hit && (hit.search || !hit.critical || nodes !== PEER_NODES)) { completed.push(hit); continue; }
     } catch { cache.delete(key(c)); }
     todo.push(c);
   }
@@ -159,7 +184,7 @@ export async function reviewPositions(candidates: Candidate[], nodes: number, si
       const result = await analyseChoice(engine, c, nodes, signal);
       if (result) {
         completed.push(result);
-        cache.set(key(c), { depth: result.depth, lines: result.lines.map(({ move, cp }) => ({ move, cp })) });
+        cache.set(key(c), { depth: result.depth, search: result.search, lines: result.lines.map(({ move, cp }) => ({ move, cp })) });
       }
       if (++done % 20 === 0) save();
       progress(done, [...completed]);

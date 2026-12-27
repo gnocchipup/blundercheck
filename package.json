@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit",
     "critical:search": "tsx scripts/search-critical.ts",
     "critical:fit": "tsx scripts/fit-critical.ts",
+    "critical:search:v2": "tsx scripts/search-critical.ts --experimental",
+    "critical:fit:v2": "tsx scripts/fit-critical.ts --experimental",
     "build": "vite build",
     "preview": "vite preview"
   },

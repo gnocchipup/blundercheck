@@ -1,0 +1,303 @@
+{
+  "spec": {
+    "months": [
+      "2025-10",
+      "2025-11",
+      "2025-12"
+    ],
+    "excludeRecaptures": true,
+    "bytes": 100000000,
+    "engine": "19.0.2",
+    "nodes": 40000,
+    "gap": 10,
+    "lines": 3,
+    "sample": 4,
+    "variables": [
+      "rating",
+      "logGap",
+      "win",
+      "ply",
+      "capture",
+      "captureLastMover",
+      "check",
+      "inCheck",
+      "logChoices",
+      "ratingSquared",
+      "logChoicesSquared",
+      "quiet",
+      "otherCaptures",
+      "otherChecks",
+      "material",
+      "discovery",
+      "stable",
+      "changes"
+    ]
+  },
+  "beta": [
+    0.377691,
+    0.426758,
+    0.489363,
+    -0.180152,
+    -0.374447,
+    0.843007,
+    0.037565,
+    0.420993,
+    -0.719009,
+    -0.320171,
+    -0.005974,
+    0.113215,
+    0.447286,
+    -0.077154,
+    0.085504,
+    -0.189162,
+    -2.498354,
+    0.452808,
+    -0.547384
+  ],
+  "training": {
+    "games": 6447,
+    "searched": 112385,
+    "complete": 112385,
+    "players": 4475,
+    "critical": 10633,
+    "hits": 6540
+  },
+  "holdout": {
+    "games": 858,
+    "searched": 15801,
+    "complete": 15801,
+    "players": 604,
+    "critical": 1452,
+    "hits": 918
+  },
+  "bands": [
+    {
+      "center": 900,
+      "games": 752,
+      "searched": 8403,
+      "complete": 8403,
+      "players": 485,
+      "critical": 1054,
+      "hits": 530,
+      "validation": {
+        "n": 134,
+        "actual": 0.552239,
+        "expected": 0.497322,
+        "brier": 0.214052,
+        "ratingOnlyBrier": 0.248571,
+        "currentBrier": 0.224617,
+        "refitBrier": 0.218848
+      }
+    },
+    {
+      "center": 1100,
+      "games": 840,
+      "searched": 11531,
+      "complete": 11531,
+      "players": 564,
+      "critical": 1284,
+      "hits": 680,
+      "validation": {
+        "n": 165,
+        "actual": 0.630303,
+        "expected": 0.5396,
+        "brier": 0.228843,
+        "ratingOnlyBrier": 0.241997,
+        "currentBrier": 0.240956,
+        "refitBrier": 0.239134
+      }
+    },
+    {
+      "center": 1300,
+      "games": 840,
+      "searched": 12416,
+      "complete": 12416,
+      "players": 559,
+      "critical": 1265,
+      "hits": 721,
+      "validation": {
+        "n": 154,
+        "actual": 0.474026,
+        "expected": 0.549928,
+        "brier": 0.232088,
+        "ratingOnlyBrier": 0.258725,
+        "currentBrier": 0.240871,
+        "refitBrier": 0.233954
+      }
+    },
+    {
+      "center": 1500,
+      "games": 840,
+      "searched": 14006,
+      "complete": 14006,
+      "players": 612,
+      "critical": 1393,
+      "hits": 826,
+      "validation": {
+        "n": 149,
+        "actual": 0.604027,
+        "expected": 0.610974,
+        "brier": 0.21168,
+        "ratingOnlyBrier": 0.239913,
+        "currentBrier": 0.226428,
+        "refitBrier": 0.222213
+      }
+    },
+    {
+      "center": 1700,
+      "games": 840,
+      "searched": 15937,
+      "complete": 15937,
+      "players": 589,
+      "critical": 1393,
+      "hits": 888,
+      "validation": {
+        "n": 167,
+        "actual": 0.670659,
+        "expected": 0.636312,
+        "brier": 0.196043,
+        "ratingOnlyBrier": 0.223354,
+        "currentBrier": 0.209636,
+        "refitBrier": 0.207812
+      }
+    },
+    {
+      "center": 1900,
+      "games": 840,
+      "searched": 16271,
+      "complete": 16271,
+      "players": 586,
+      "critical": 1455,
+      "hits": 951,
+      "validation": {
+        "n": 184,
+        "actual": 0.625,
+        "expected": 0.657591,
+        "brier": 0.199986,
+        "ratingOnlyBrier": 0.236099,
+        "currentBrier": 0.228881,
+        "refitBrier": 0.22232
+      }
+    },
+    {
+      "center": 2100,
+      "games": 840,
+      "searched": 18213,
+      "complete": 18213,
+      "players": 600,
+      "critical": 1516,
+      "hits": 1035,
+      "validation": {
+        "n": 187,
+        "actual": 0.679144,
+        "expected": 0.688179,
+        "brier": 0.204618,
+        "ratingOnlyBrier": 0.218099,
+        "currentBrier": 0.211641,
+        "refitBrier": 0.212822
+      }
+    },
+    {
+      "center": 2300,
+      "games": 480,
+      "searched": 10716,
+      "complete": 10716,
+      "players": 346,
+      "critical": 879,
+      "hits": 609,
+      "validation": {
+        "n": 206,
+        "actual": 0.703883,
+        "expected": 0.700614,
+        "brier": 0.180139,
+        "ratingOnlyBrier": 0.209353,
+        "currentBrier": 0.195068,
+        "refitBrier": 0.191535
+      }
+    },
+    {
+      "center": 2500,
+      "games": 175,
+      "searched": 4892,
+      "complete": 4892,
+      "players": 134,
+      "critical": 394,
+      "hits": 300,
+      "validation": {
+        "n": 106,
+        "actual": 0.735849,
+        "expected": 0.744358,
+        "brier": 0.174953,
+        "ratingOnlyBrier": 0.193968,
+        "currentBrier": 0.190957,
+        "refitBrier": 0.186542
+      }
+    }
+  ],
+  "validation": {
+    "n": 1452,
+    "actual": 0.632231,
+    "expected": 0.62712,
+    "brier": 0.204668,
+    "ratingOnlyBrier": 0.230057,
+    "currentBrier": 0.21888,
+    "refitBrier": 0.215262
+  },
+  "improvement": {
+    "vsCurrent": {
+      "gain": 0.014212,
+      "se": 0.00281
+    },
+    "vsRefit": {
+      "gain": 0.010594,
+      "se": 0.002499
+    }
+  },
+  "sampleValidation": {
+    "n": 312,
+    "actual": 0.637821,
+    "expected": 0.623397,
+    "brier": 0.209591,
+    "ratingOnlyBrier": 0.22747,
+    "currentBrier": 0.216145,
+    "refitBrier": 0.216813
+  },
+  "calibration": [
+    {
+      "n": 315,
+      "actual": 0.374603,
+      "expected": 0.377291,
+      "brier": 0.22862,
+      "ratingOnlyBrier": 0.290574,
+      "currentBrier": 0.274915,
+      "refitBrier": 0.261343
+    },
+    {
+      "n": 580,
+      "actual": 0.605172,
+      "expected": 0.606428,
+      "brier": 0.238482,
+      "ratingOnlyBrier": 0.245121,
+      "currentBrier": 0.244414,
+      "refitBrier": 0.243436
+    },
+    {
+      "n": 451,
+      "actual": 0.793792,
+      "expected": 0.769025,
+      "brier": 0.163839,
+      "ratingOnlyBrier": 0.186762,
+      "currentBrier": 0.170228,
+      "refitBrier": 0.168734
+    },
+    {
+      "n": 106,
+      "actual": 0.858491,
+      "expected": 0.878988,
+      "brier": 0.122184,
+      "ratingOnlyBrier": 0.152002,
+      "currentBrier": 0.119649,
+      "refitBrier": 0.122127
+    }
+  ]
+}

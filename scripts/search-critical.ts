@@ -1,6 +1,7 @@
 /**
  * npm run critical:search
- * Read three 16 MB zstd prefixes in ref/. Resume by game after an interruption.
+ * Read three 16 MB zstd prefixes in ref/ (100 MB with --experimental).
+ * Resume by game after an interruption.
  * Save only anonymous position features, matches and counts (no PGNs or player IDs).
  */
 import { fork } from 'node:child_process';
@@ -11,15 +12,16 @@ import { fileURLToPath } from 'node:url';
 import * as fzstd from 'fzstd';
 import { bandOf } from '../src/lib/baseline';
 import { analyseChoice, eligiblePositions, samplePositions, GAP_POINTS, LINES, PER_GAME } from '../src/lib/critical';
-import { criticalFeatures, MIN_RATING, MAX_RATING, PEER_NODES, VARIABLES } from '../src/lib/criticalFeatures';
+import { criticalFeatures, experimentalFeatures, EXPERIMENTAL_VARIABLES, MIN_RATING, MAX_RATING, PEER_NODES, VARIABLES } from '../src/lib/criticalFeatures';
 import { handshake, type UciEngine } from '../src/lib/engine';
 import { MATE_CP, MIN_MOVES, OPENING_PLIES, type Game } from '../src/lib/features';
 
 const months = ['2025-10','2025-11','2025-12'];
-const work = 'ref/critical-work';
+const experimental = process.argv.includes('--experimental');
+const work = experimental ? 'ref/critical-work/v2' : 'ref/critical-work';
 const require = createRequire(import.meta.url);
-const spec = { months, excludeRecaptures:true, bytes: 16_000_000, engine: require('stockfish/package.json').version as string,
-  nodes: PEER_NODES, gap: GAP_POINTS, lines: LINES, sample: PER_GAME, variables: VARIABLES };
+const spec = { months, excludeRecaptures:true, bytes: experimental ? 100_000_000 : 16_000_000, engine: require('stockfish/package.json').version as string,
+  nodes: PEER_NODES, gap: GAP_POINTS, lines: LINES, sample: PER_GAME, variables: experimental ? EXPERIMENTAL_VARIABLES : VARIABLES };
 type Job = { game: Game; white: boolean; month: string };
 export type RecordRow = { id: string; month: string; rating: number; searched: number; complete: number; sampled: number;
   decisions: { x: number[]; hit: number; sample: boolean }[] };
@@ -42,13 +44,15 @@ function parse(line: string, h: Record<string,string>, id: string): Game | null 
   };
 }
 
-function chooseGames() {
-  const jobs: Job[] = [];
+function* chooseGames() {
   const seen = new Set<string>();
   for (const month of months) {
+    const jobs: Job[] = [];
     const counts = Array(9).fill(0);
-    const cap = month === months.at(-1) ? 36 : 60;
+    const holdout = month === months.at(-1);
+    const cap = experimental ? (holdout ? 100 : 420) : (holdout ? 36 : 60);
     let h: Record<string,string> = {}, rest = '', scanned = 0;
+    let skip = false;
     const td = new TextDecoder();
     const dec = new fzstd.Decompress(bytes => {
       const lines = (rest + td.decode(bytes, { stream:true })).split('\n');
@@ -61,6 +65,7 @@ function chooseGames() {
           const tags = h;
           h = {};
           scanned++;
+          if (skip || counts.every(n => n >= cap)) continue;
           const game = parse(line, tags, month + '-' + scanned);
           if (!game) continue;
           const names = [tags.White.toLowerCase(), tags.Black.toLowerCase()];
@@ -75,12 +80,16 @@ function chooseGames() {
         }
       }
     });
-    const data = fs.readFileSync('ref/' + month + '.prefix.zst');
+    const data = fs.readFileSync('ref/' + month + (experimental ? '.v2.zst' : '.prefix.zst'));
     if (data.length !== spec.bytes) throw Error('Unexpected prefix size for ' + month);
-    for (let i=0; i<data.length; i+=1<<20) dec.push(data.subarray(i, i+(1<<20)));
+    for (let i=0; i<data.length; i+=1<<20) {
+      // Reserve fresh December games beyond the original 16 MB test slice.
+      skip = experimental && holdout && i < 17_000_000;
+      dec.push(data.subarray(i, i+(1<<20)));
+    }
     console.log(month, scanned, 'games scanned, selected by band', counts);
+    yield jobs;
   }
-  return jobs;
 }
 
 async function worker() {
@@ -98,7 +107,11 @@ async function worker() {
         const r = await analyseChoice(engine, c, PEER_NODES);
         if (!r) continue;
         result.complete++;
-        if (r.critical) result.decisions.push({ x:criticalFeatures(r), hit:Number(r.rank === 1), sample:sample.has(c) });
+        if (r.critical) {
+          const x = experimental ? experimentalFeatures(r) : criticalFeatures(r);
+          if (!x || !x.every(Number.isFinite)) throw Error('Incomplete critical features');
+          result.decisions.push({ x, hit:Number(r.rank === 1), sample:sample.has(c) });
+        }
       }
       process.send!(result);
     } catch (e) { console.error(e); process.exit(1); }
@@ -107,13 +120,12 @@ async function worker() {
   process.send!(null);
 }
 
-async function main() {
-  const jobs = chooseGames();
+async function search(jobs: Job[], directory: string) {
   if (jobs.length < 100) throw Error('Insufficient games');
-  fs.mkdirSync(work, { recursive:true });
-  const file = work + '/results.ndjson';
+  fs.mkdirSync(directory, { recursive:true });
+  const file = directory + '/results.ndjson';
   const configuration = JSON.stringify({ ...spec, ids:jobs.map(j=>j.game.id) });
-  const manifest = work + '/spec.json';
+  const manifest = directory + '/spec.json';
   if (fs.existsSync(manifest) && fs.readFileSync(manifest,'utf8') !== configuration) {
     throw Error('Work directory belongs to a different dataset. Move it aside before restarting.');
   }
@@ -125,7 +137,7 @@ async function main() {
   let next = 0;
   console.log(count, 'engines for', todo.length, 'games');
   await Promise.all(Array.from({length:count}, () => new Promise<void>((resolve,reject) => {
-    const p = fork(fileURLToPath(import.meta.url), ['--worker'], { execArgv:['--import','tsx'] });
+    const p = fork(fileURLToPath(import.meta.url), experimental ? ['--worker','--experimental'] : ['--worker'], { execArgv:['--import','tsx'] });
     p.on('message', (row: RecordRow | null) => {
       if (row) {
         fs.appendFileSync(file,JSON.stringify(row)+'\n');
@@ -140,6 +152,17 @@ async function main() {
   })));
   const rows = load().sort((a,b) => a.id.localeCompare(b.id));
   if (rows.length !== jobs.length || done.size !== jobs.length) throw Error('Incomplete results');
+  return rows;
+}
+async function main() {
+  const rows: RecordRow[] = [];
+  if (experimental) {
+    for (const jobs of chooseGames()) {
+      rows.push(...await search(jobs, work + '/' + jobs[0].month));
+    }
+  } else {
+    rows.push(...await search([...chooseGames()].flat(), work));
+  }
   fs.writeFileSync(work+'/observations.json', JSON.stringify({ spec, rows }));
 }
 if (process.argv.includes('--worker')) await worker();
